@@ -12,7 +12,7 @@ const supabaseAnonKey = configuredKey || 'placeholder-anon-key';
 
 if (!configuredUrl || !configuredKey) {
   console.warn(
-    '[EduCompass] Supabase env не настроен. Укажите VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY.'
+    '[VECTOR] Supabase env не настроен. Укажите VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY.'
   );
 }
 

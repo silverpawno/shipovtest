@@ -17,7 +17,6 @@ import {
   Compass,
   DollarSign,
   FileText,
-  GraduationCap,
   Kanban,
   ListChecks,
   LogOut,
@@ -49,8 +48,8 @@ import {
 } from '../data/universities';
 import {
   estimateUniversityMatch,
-  generateChecklist,
   matchUniversities,
+  pendingChecklistItems,
   type MatchInput,
 } from '../lib/matching';
 import {
@@ -77,6 +76,7 @@ import type {
 } from '../types';
 import UniversityDetailModal from './UniversityDetailModal';
 import AudioToggle from './AudioToggle';
+import VectorLogo from './VectorLogo';
 import Modal from './ui/Modal';
 
 type AppStage = 'research' | 'essay' | 'submitted' | 'accepted';
@@ -133,10 +133,10 @@ const CHECKLIST_CATEGORY: Record<string, string> = {
 };
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Compass }> = [
-  { id: 'ai', label: 'Мой подбор ИИ', icon: Compass },
-  { id: 'catalog', label: 'Каталог вузов', icon: ListChecks },
-  { id: 'pipeline', label: 'Трекер заявок', icon: Kanban },
-  { id: 'portfolio', label: 'Мое портфолио', icon: Briefcase },
+  { id: 'ai', label: 'Подбор', icon: Compass },
+  { id: 'catalog', label: 'Каталог', icon: ListChecks },
+  { id: 'pipeline', label: 'Трекер', icon: Kanban },
+  { id: 'portfolio', label: 'Портфолио', icon: Briefcase },
   { id: 'insights', label: 'Аналитика', icon: Sparkles },
 ];
 
@@ -480,10 +480,20 @@ export default function Dashboard() {
         entry.id === item.id ? { ...entry, is_completed: newCompleted } : entry
       )
     );
-    await supabase
+
+    const { error } = await supabase
       .from('checklist_items')
       .update({ is_completed: newCompleted })
       .eq('id', item.id);
+
+    // Откатываем оптимистичное изменение, если запись не сохранилась.
+    if (error) {
+      setChecklist((current) =>
+        current.map((entry) =>
+          entry.id === item.id ? { ...entry, is_completed: item.is_completed } : entry
+        )
+      );
+    }
   };
 
   const openNoteModal = (uniId: string) => {
@@ -562,24 +572,34 @@ export default function Dashboard() {
     await supabase.from('saved_universities').delete().eq('user_id', user.id);
     if (uniRows.length > 0) await supabase.from('saved_universities').insert(uniRows);
 
-    const checklistItems = generateChecklist({
-      gpa: profile.gpa ?? 0,
-      ieltsScore: profile.ielts_score ?? 0,
-      specialty: profile.specialty ?? 'Other',
-      desiredCountries: profile.desired_countries ?? [],
-      financialSituation: profile.financial_situation ?? 'medium',
-    });
+    // Синхронизация без потери отметок: добавляем только новые шаги.
+    const { data: existingChecklist } = await supabase
+      .from('checklist_items')
+      .select('title')
+      .eq('user_id', user.id);
 
-    await supabase.from('checklist_items').delete().eq('user_id', user.id);
-    await supabase.from('checklist_items').insert(
-      checklistItems.map((item) => ({
-        user_id: user.id,
-        title: item.title,
-        description: item.description,
-        deadline: item.deadline,
-        category: item.category,
-      }))
+    const newItems = pendingChecklistItems(
+      (existingChecklist ?? []).map((item) => item.title as string),
+      {
+        gpa: profile.gpa ?? 0,
+        ieltsScore: profile.ielts_score ?? 0,
+        specialty: profile.specialty ?? 'Other',
+        desiredCountries: profile.desired_countries ?? [],
+        financialSituation: profile.financial_situation ?? 'medium',
+      }
     );
+
+    if (newItems.length > 0) {
+      await supabase.from('checklist_items').insert(
+        newItems.map((item) => ({
+          user_id: user.id,
+          title: item.title,
+          description: item.description,
+          deadline: item.deadline,
+          category: item.category,
+        }))
+      );
+    }
 
     await fetchData();
     setRegenerating(false);
@@ -650,13 +670,10 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-line bg-[#0d1117]/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="wrap flex h-16 items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-line bg-surface-solid text-accent">
-              <GraduationCap size={16} />
-            </span>
-            <span className="text-[14px] font-semibold tracking-tight text-ink">EduCompass</span>
+          <div className="flex items-center gap-3">
+            <VectorLogo markSize={20} wordmarkClassName="text-[14px]" />
             <span className="badge badge-neutral hidden sm:inline-flex">кабинет</span>
           </div>
 
@@ -903,7 +920,7 @@ export default function Dashboard() {
                             </div>
 
                             {note && (
-                              <p className="mt-3 rounded-[8px] border border-line bg-white/[0.02] px-2.5 py-2 text-[11px] leading-relaxed text-ink-2">
+                              <p className="mt-3 rounded-none border border-line bg-white/[0.02] px-2.5 py-2 text-[11px] leading-relaxed text-ink-2">
                                 {note}
                               </p>
                             )}
@@ -946,9 +963,11 @@ export default function Dashboard() {
             </div>
 
             <aside className="space-y-5 lg:sticky lg:top-24">
-              <section className="panel p-5" aria-label="Чек-лист подготовки">
+              <section className="panel p-5" aria-label="Шаги поступления">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-[13px] font-medium text-ink">Чек-лист</h2>
+                  <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
+                    Шаги поступления
+                  </h2>
                   <span className="tnum text-[11px] text-ink-3">
                     {completedItems}/{totalItems}
                   </span>
@@ -988,7 +1007,7 @@ export default function Dashboard() {
                           type="button"
                           onClick={() => toggleChecklistItem(item)}
                           aria-pressed={item.is_completed}
-                          className="group flex w-full items-start gap-2.5 rounded-[8px] px-1.5 py-2 text-left transition-colors hover:bg-white/[0.03]"
+                          className="group flex w-full items-start gap-2.5 rounded-none px-1.5 py-2 text-left transition-colors hover:bg-white/[0.03]"
                         >
                           <span
                             className={`mt-0.5 shrink-0 ${
@@ -1040,7 +1059,7 @@ export default function Dashboard() {
                   onClick={() => openAiWorkspace('resume')}
                   className="tool-row"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-white/[0.03] text-ink-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-line bg-white/[0.03] text-ink-2">
                     <FileText size={14} />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -1057,7 +1076,7 @@ export default function Dashboard() {
                   onClick={() => openAiWorkspace('essay')}
                   className="tool-row"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line bg-white/[0.03] text-ink-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-line bg-white/[0.03] text-ink-2">
                     <PenLine size={14} />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -1207,7 +1226,7 @@ export default function Dashboard() {
                           {university.specialtiesRu.slice(0, 2).map((item) => (
                             <span
                               key={item}
-                              className="rounded-[6px] border border-line px-2 py-0.5 text-[10px] text-ink-3"
+                              className="rounded-none border border-line px-2 py-0.5 text-[10px] text-ink-3"
                             >
                               {item}
                             </span>
@@ -1283,7 +1302,7 @@ export default function Dashboard() {
 
                     <div className="space-y-2">
                       {stageUniversities.length === 0 ? (
-                        <div className="rounded-[10px] border border-dashed border-line px-3 py-6 text-center text-[10.5px] text-ink-3">
+                        <div className="rounded-none border border-dashed border-line px-3 py-6 text-center text-[10.5px] text-ink-3">
                           Пусто
                         </div>
                       ) : (
@@ -1298,7 +1317,7 @@ export default function Dashboard() {
                               key={item.id}
                               type="button"
                               onClick={() => openNoteModal(item.university_id)}
-                              className="w-full rounded-[10px] border border-line bg-[#0d1117]/60 px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-[#0d1117]/80"
+                              className="w-full border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-surface-raised"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className={`badge ${meta.badge}`}>{meta.label}</span>
@@ -1468,7 +1487,7 @@ export default function Dashboard() {
                 <div className="mt-4 space-y-2.5">
                   {nearestTasks.length === 0 ? (
                     <p className="text-[11.5px] leading-relaxed text-ink-3">
-                      Активных дедлайнов нет. Проверьте чек-лист после пересчёта подбора.
+                      Активных дедлайнов нет. Проверьте шаги после пересчёта подбора.
                     </p>
                   ) : (
                     nearestTasks.map((task) => {
@@ -1507,7 +1526,7 @@ export default function Dashboard() {
                 {insights.map((insight) => (
                   <div
                     key={insight.title}
-                    className="rounded-[10px] border border-line bg-white/[0.02] px-3.5 py-3"
+                    className="rounded-none border border-line bg-white/[0.02] px-3.5 py-3"
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -2067,7 +2086,7 @@ export default function Dashboard() {
                 {essayDraft.paragraphs.map((paragraph) => (
                   <div
                     key={paragraph.label}
-                    className="rounded-[10px] border border-line bg-white/[0.02] px-3.5 py-3"
+                    className="rounded-none border border-line bg-white/[0.02] px-3.5 py-3"
                   >
                     <p className="text-[10px] font-medium uppercase tracking-[0.13em] text-ink-3">
                       {paragraph.label}
@@ -2088,6 +2107,7 @@ export default function Dashboard() {
           university={selectedUni.uni}
           category={selectedUni.category}
           matchScore={selectedUni.matchScore}
+          input={matchInput}
           onClose={() => setSelectedUni(null)}
         />
       )}

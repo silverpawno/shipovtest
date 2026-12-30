@@ -58,8 +58,8 @@ export default function Modal({
         type="button"
         aria-label="Закрыть окно"
         onClick={onClose}
-        className="absolute inset-0 cursor-default backdrop-blur-[6px]"
-        style={{ background: 'rgba(8, 11, 16, 0.74)' }}
+        className="absolute inset-0 cursor-default"
+        style={{ background: 'rgba(10, 10, 12, 0.88)' }}
         tabIndex={-1}
       />
 
@@ -78,7 +78,7 @@ export default function Modal({
               {title && (
                 <h2
                   id={labelledBy}
-                  className="text-[15px] font-semibold tracking-tight text-ink"
+                  className="font-display text-[16px] font-semibold tracking-[-0.03em] text-ink"
                 >
                   {title}
                 </h2>

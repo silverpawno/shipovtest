@@ -1,16 +1,5 @@
 import { useState } from 'react';
-import {
-  Check,
-  ChevronRight,
-  ChevronLeft,
-  User,
-  MapPin,
-  BookOpen,
-  Award,
-  DollarSign,
-  Plane,
-  GraduationCap,
-} from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   countries,
@@ -19,24 +8,49 @@ import {
   studyCountriesRu,
   financialOptions,
 } from '../data/universities';
-import { matchUniversities, generateChecklist } from '../lib/matching';
+import { matchUniversities, pendingChecklistItems } from '../lib/matching';
 import { supabase } from '../lib/supabase';
 import AudioToggle from './AudioToggle';
+import VectorLogo from './VectorLogo';
 
 const steps = [
-  { key: 'name', icon: User, title: 'Как вас зовут?', subtitle: 'Имя нужно для профиля и писем.' },
-  { key: 'country', icon: MapPin, title: 'Откуда вы?', subtitle: 'Это влияет на доступные программы и визы.' },
-  { key: 'specialty', icon: BookOpen, title: 'Что хотите изучать?', subtitle: 'Направление задаёт основу подбора.' },
-  { key: 'academic', icon: Award, title: 'Академический профиль', subtitle: 'GPA и IELTS — ключевые параметры расчёта.' },
-  { key: 'finance', icon: DollarSign, title: 'Бюджет на обучение', subtitle: 'Показываем только реалистичные варианты.' },
-  { key: 'destinations', icon: Plane, title: 'Желаемые страны', subtitle: 'Можно выбрать несколько направлений.' },
+  {
+    key: 'profile',
+    title: 'Кто вы?',
+    subtitle: 'Имя и страна проживания — для профиля и доступа к программам.',
+    index: '01',
+  },
+  {
+    key: 'academic',
+    title: 'Академический профиль',
+    subtitle: 'GPA и IELTS дают 70% расчёта шансов.',
+    index: '02',
+  },
+  {
+    key: 'specialty',
+    title: 'Что хотите изучать?',
+    subtitle: 'Направление задаёт основу подбора и вес заявки.',
+    index: '03',
+  },
+  {
+    key: 'finance',
+    title: 'Бюджет на обучение',
+    subtitle: 'Показываем только те программы, которые реально закрыть.',
+    index: '04',
+  },
+  {
+    key: 'destinations',
+    title: 'Целевые страны',
+    subtitle: 'Можно выбрать несколько направлений.',
+    index: '05',
+  },
 ] as const;
 
 const choiceBase =
-  'rounded-[10px] border px-4 py-3.5 text-left text-[12.5px] font-medium leading-snug transition-all duration-200';
-const choiceActive = 'border-accent/40 bg-accent-soft text-ink';
+  'border px-4 py-3 text-left text-[12px] font-medium leading-snug transition-colors duration-150';
+const choiceActive = 'border-ink bg-accent-soft text-ink';
 const choiceIdle =
-  'border-line bg-white/[0.02] text-ink-2 hover:border-line-strong hover:bg-white/[0.04]';
+  'border-line text-ink-2 hover:border-line-strong hover:bg-white/[0.02]';
 
 export default function Questionnaire() {
   const { user, refreshProfile } = useAuth();
@@ -54,14 +68,12 @@ export default function Questionnaire() {
 
   const canProceed = () => {
     switch (steps[currentStep].key) {
-      case 'name':
-        return fullName.trim().length > 0;
-      case 'country':
-        return country.length > 0;
-      case 'specialty':
-        return specialty.length > 0;
+      case 'profile':
+        return fullName.trim().length > 0 && country.length > 0;
       case 'academic':
         return gpa !== '' && ielts !== '' && Number(gpa) > 0 && Number(ielts) >= 0;
+      case 'specialty':
+        return specialty.length > 0;
       case 'finance':
         return finance.length > 0;
       case 'destinations':
@@ -84,8 +96,13 @@ export default function Questionnaire() {
     setSaving(true);
     setError(null);
 
-    const gpaNumber = Number(gpa);
-    const ieltsNumber = Number(ielts);
+    const input = {
+      gpa: Number(gpa),
+      ieltsScore: Number(ielts),
+      specialty,
+      desiredCountries: destinations,
+      financialSituation: finance,
+    };
 
     const { error: profileError } = await supabase
       .from('profiles')
@@ -93,8 +110,8 @@ export default function Questionnaire() {
         full_name: fullName,
         country,
         specialty,
-        gpa: gpaNumber,
-        ielts_score: ieltsNumber,
+        gpa: input.gpa,
+        ielts_score: input.ieltsScore,
         financial_situation: finance,
         desired_countries: destinations,
         profile_completed: true,
@@ -108,13 +125,7 @@ export default function Questionnaire() {
       return;
     }
 
-    const matches = matchUniversities({
-      gpa: gpaNumber,
-      ieltsScore: ieltsNumber,
-      specialty,
-      desiredCountries: destinations,
-      financialSituation: finance,
-    });
+    const matches = matchUniversities(input);
 
     const uniRows = matches.map((match) => ({
       user_id: user.id,
@@ -131,24 +142,28 @@ export default function Questionnaire() {
       await supabase.from('saved_universities').insert(uniRows);
     }
 
-    const checklist = generateChecklist({
-      gpa: gpaNumber,
-      ieltsScore: ieltsNumber,
-      specialty,
-      desiredCountries: destinations,
-      financialSituation: finance,
-    });
+    // Дедупликация: добавляем только отсутствующие шаги, отметки не стираем.
+    const { data: existingChecklist } = await supabase
+      .from('checklist_items')
+      .select('title')
+      .eq('user_id', user.id);
 
-    await supabase.from('checklist_items').delete().eq('user_id', user.id);
-    await supabase.from('checklist_items').insert(
-      checklist.map((item) => ({
-        user_id: user.id,
-        title: item.title,
-        description: item.description,
-        deadline: item.deadline,
-        category: item.category,
-      }))
+    const newItems = pendingChecklistItems(
+      (existingChecklist ?? []).map((item) => item.title as string),
+      input
     );
+
+    if (newItems.length > 0) {
+      await supabase.from('checklist_items').insert(
+        newItems.map((item) => ({
+          user_id: user.id,
+          title: item.title,
+          description: item.description,
+          deadline: item.deadline,
+          category: item.category,
+        }))
+      );
+    }
 
     await refreshProfile();
     setSaving(false);
@@ -167,24 +182,18 @@ export default function Questionnaire() {
   };
 
   const step = steps[currentStep];
-  const StepIcon = step.icon;
   const progress = ((currentStep + 1) / steps.length) * 100;
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="fixed left-0 right-0 top-0 z-30 border-b border-line bg-[#0d1117]/80 backdrop-blur-xl">
+      <header className="fixed left-0 right-0 top-0 z-30 border-b border-line bg-bg">
         <div className="mx-auto flex max-w-2xl items-center gap-5 px-5 py-3.5 sm:px-8">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-line bg-surface-solid text-accent">
-              <GraduationCap size={15} />
-            </span>
-            <span className="hidden text-[13px] font-semibold tracking-tight text-ink sm:block">
-              EduCompass
-            </span>
-          </div>
+          <a href="#top" aria-label="VECTOR.">
+            <VectorLogo markSize={20} wordmarkClassName="text-[13px]" />
+          </a>
 
           <div className="min-w-0 flex-1">
-            <div className="mb-1.5 flex items-center justify-between text-[10.5px] text-ink-3">
+            <div className="mb-1.5 flex items-center justify-between text-[9px] uppercase tracking-[0.2em] text-ink-3">
               <span className="tnum">
                 Шаг {String(currentStep + 1).padStart(2, '0')} /{' '}
                 {String(steps.length).padStart(2, '0')}
@@ -192,7 +201,7 @@ export default function Questionnaire() {
               <span className="tnum text-ink-2">{Math.round(progress)}%</span>
             </div>
             <div
-              className="h-[3px] overflow-hidden rounded-full bg-white/[0.07]"
+              className="h-px overflow-hidden bg-line"
               role="progressbar"
               aria-valuenow={Math.round(progress)}
               aria-valuemin={0}
@@ -200,7 +209,7 @@ export default function Questionnaire() {
               aria-label="Прогресс анкеты"
             >
               <div
-                className="h-full rounded-full bg-accent transition-all duration-300 ease-out"
+                className="h-full bg-ink transition-all duration-300 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -212,62 +221,53 @@ export default function Questionnaire() {
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-5 pb-12 pt-28 sm:px-8">
         <div className="w-full max-w-lg">
-          <div className="mb-8 flex items-start gap-4">
-            <span className="icon-tile mt-0.5 h-11 w-11 rounded-[12px]">
-              <StepIcon size={19} />
-            </span>
-            <div>
-              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-ink-3">
-                Настройка профиля
-              </p>
-              <h1 className="mt-1.5 text-[24px] font-semibold tracking-[-0.03em] text-ink sm:text-[28px]">
-                {step.title}
-              </h1>
-              <p className="mt-1 text-[12px] text-ink-3">{step.subtitle}</p>
-            </div>
+          <div className="border-b border-line pb-5">
+            <p className="text-[9px] uppercase tracking-[0.24em] text-ink-3">
+              Настройка профиля / {step.index}
+            </p>
+            <h1 className="section-title mt-3 text-[clamp(1.75rem,5vw,2.5rem)] text-ink">
+              {step.title}
+            </h1>
+            <p className="mt-2 text-[12px] leading-relaxed text-ink-3">{step.subtitle}</p>
           </div>
 
-          <div className="panel min-h-[250px] p-5 sm:p-6">
-            {step.key === 'name' && (
-              <input
-                autoFocus
-                type="text"
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                onKeyDown={(event) => event.key === 'Enter' && canProceed() && next()}
-                placeholder="Ваше полное имя"
-                aria-label="Полное имя"
-                className="field h-12 text-[14px]"
-              />
-            )}
+          <div className="min-h-[250px] border-x border-b border-line p-5 sm:p-6">
+            {step.key === 'profile' && (
+              <div className="space-y-6">
+                <div>
+                  <label htmlFor="onboarding-name" className="label">
+                    Полное имя
+                  </label>
+                  <input
+                    id="onboarding-name"
+                    autoFocus
+                    type="text"
+                    value={fullName}
+                    onChange={(event) => setFullName(event.target.value)}
+                    onKeyDown={(event) => event.key === 'Enter' && canProceed() && next()}
+                    placeholder="Имя и фамилия"
+                    className="field h-12 text-[13px]"
+                  />
+                </div>
 
-            {step.key === 'country' && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {countries.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setCountry(item)}
-                    className={`${choiceBase} ${country === item ? choiceActive : choiceIdle}`}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {step.key === 'specialty' && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {specialties.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setSpecialty(item)}
-                    className={`${choiceBase} ${specialty === item ? choiceActive : choiceIdle}`}
-                  >
-                    {item}
-                  </button>
-                ))}
+                <div>
+                  <span className="label">Откуда вы</span>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {countries.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setCountry(item)}
+                        aria-pressed={country === item}
+                        className={`${choiceBase} ${
+                          country === item ? choiceActive : choiceIdle
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -289,7 +289,9 @@ export default function Questionnaire() {
                     placeholder="4.20"
                     className="field tnum h-12"
                   />
-                  <p className="mt-1.5 text-[10.5px] text-ink-3">Формат: 4.20</p>
+                  <p className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-ink-3">
+                    Формат: 4.20
+                  </p>
                 </div>
                 <div>
                   <label htmlFor="onboarding-ielts" className="label">
@@ -307,20 +309,37 @@ export default function Questionnaire() {
                     placeholder="7.0"
                     className="field tnum h-12"
                   />
-                  <p className="mt-1.5 text-[10.5px] text-ink-3">
-                    Укажите 0, если ещё не сдавали IELTS.
+                  <p className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-ink-3">
+                    Укажите 0, если ещё не сдавали.
                   </p>
                 </div>
               </div>
             )}
 
+            {step.key === 'specialty' && (
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {specialties.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setSpecialty(item)}
+                    aria-pressed={specialty === item}
+                    className={`${choiceBase} ${specialty === item ? choiceActive : choiceIdle}`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {step.key === 'finance' && (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {financialOptions.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     onClick={() => setFinance(option.value)}
+                    aria-pressed={finance === option.value}
                     className={`${choiceBase} w-full ${
                       finance === option.value ? choiceActive : choiceIdle
                     }`}
@@ -332,7 +351,7 @@ export default function Questionnaire() {
             )}
 
             {step.key === 'destinations' && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {studyCountries.map((item) => {
                   const active = destinations.includes(item);
                   return (
@@ -346,7 +365,7 @@ export default function Questionnaire() {
                       }`}
                     >
                       {studyCountriesRu[item] || item}
-                      {active && <Check size={13} className="shrink-0 text-accent" />}
+                      {active && <Check size={13} className="shrink-0 text-ink" />}
                     </button>
                   );
                 })}
@@ -355,7 +374,7 @@ export default function Questionnaire() {
           </div>
 
           {error && (
-            <div className="mt-4 rounded-[10px] border border-[rgba(226,146,146,0.22)] bg-[rgba(226,146,146,0.07)] px-3.5 py-2.5 text-[11.5px] text-danger">
+            <div className="mt-4 border border-danger/30 bg-transparent px-3.5 py-2.5 text-[11.5px] text-danger">
               {error}
             </div>
           )}
@@ -367,7 +386,7 @@ export default function Questionnaire() {
               disabled={currentStep === 0}
               className="btn-ghost btn-sm disabled:opacity-30"
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft size={13} />
               Назад
             </button>
 
@@ -382,11 +401,11 @@ export default function Questionnaire() {
                 : currentStep === steps.length - 1
                   ? 'Подобрать вузы'
                   : 'Продолжить'}
-              {!saving && <ChevronRight size={15} />}
+              {!saving && <ChevronRight size={14} />}
             </button>
           </div>
 
-          <p className="mt-6 text-center text-[10.5px] leading-relaxed text-ink-3">
+          <p className="mt-6 text-center text-[10px] uppercase leading-relaxed tracking-[0.14em] text-ink-3">
             Данные нужны только для расчёта шансов. Их можно изменить в профиле.
           </p>
         </div>

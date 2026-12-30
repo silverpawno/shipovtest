@@ -30,23 +30,33 @@ export default {
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        display: ['Space Grotesk', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       fontSize: {
-        display: ['clamp(2.75rem, 6vw, 4.75rem)', { lineHeight: '0.98', letterSpacing: '-0.045em', fontWeight: '600' }],
-        'display-sm': ['clamp(2rem, 4vw, 3.25rem)', { lineHeight: '1.02', letterSpacing: '-0.04em', fontWeight: '600' }],
-        section: ['clamp(1.75rem, 3vw, 2.5rem)', { lineHeight: '1.06', letterSpacing: '-0.035em', fontWeight: '600' }],
+        display: [
+          'clamp(3.5rem, 9vw, 7.5rem)',
+          { lineHeight: '0.82', letterSpacing: '-0.06em', fontWeight: '700' },
+        ],
+        'display-sm': [
+          'clamp(2.25rem, 5vw, 4rem)',
+          { lineHeight: '0.86', letterSpacing: '-0.055em', fontWeight: '700' },
+        ],
+        section: [
+          'clamp(1.75rem, 3.2vw, 2.75rem)',
+          { lineHeight: '0.94', letterSpacing: '-0.045em', fontWeight: '600' },
+        ],
       },
       borderRadius: {
-        sm: 'var(--r-sm)',
-        md: 'var(--r-md)',
-        lg: 'var(--r-lg)',
-        xl: 'var(--r-xl)',
-        '2xl': '16px',
-        '3xl': '24px',
+        sm: '0px',
+        md: '0px',
+        lg: '0px',
+        xl: '0px',
+        '2xl': '0px',
+        '3xl': '0px',
       },
       boxShadow: {
-        panel: 'var(--shadow-panel)',
-        float: 'var(--shadow-float)',
+        panel: 'none',
+        float: '0 24px 80px -40px rgba(0, 0, 0, 0.9)',
       },
       maxWidth: {
         '8xl': '88rem',

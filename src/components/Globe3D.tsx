@@ -105,10 +105,10 @@ function StarField() {
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
       <pointsMaterial
-        color="#9db0ff"
-        size={0.012}
+        color="#f5f5f0"
+        size={0.009}
         transparent
-        opacity={0.34}
+        opacity={0.22}
         depthWrite={false}
         sizeAttenuation
       />
@@ -154,16 +154,16 @@ function RegionMarker({
       </mesh>
 
       <mesh>
-        <sphereGeometry args={[highlighted ? 0.024 : 0.016, 16, 16]} />
-        <meshBasicMaterial color={highlighted ? '#c7d2ff' : '#8d9ab3'} />
+        <sphereGeometry args={[highlighted ? 0.024 : 0.015, 16, 16]} />
+        <meshBasicMaterial color={highlighted ? '#f5f5f0' : '#8f8f97'} />
       </mesh>
 
       <mesh>
-        <sphereGeometry args={[highlighted ? 0.046 : 0.032, 16, 16]} />
+        <sphereGeometry args={[highlighted ? 0.046 : 0.03, 16, 16]} />
         <meshBasicMaterial
-          color="#9db0ff"
+          color="#f5f5f0"
           transparent
-          opacity={highlighted ? 0.16 : 0.07}
+          opacity={highlighted ? 0.14 : 0.04}
           depthWrite={false}
         />
       </mesh>
@@ -175,7 +175,7 @@ function RegionMarker({
           distanceFactor={4.4}
           zIndexRange={[30, 0]}
         >
-          <div className="pointer-events-none select-none whitespace-nowrap rounded-full border border-line-strong bg-[#0d1117]/90 px-2.5 py-1 text-[10px] font-medium tracking-wide text-ink shadow-float backdrop-blur-md">
+          <div className="pointer-events-none select-none whitespace-nowrap border border-line-strong bg-[#0a0a0c] px-2.5 py-1 text-[9px] font-medium uppercase tracking-[0.16em] text-ink">
             {region.label}
           </div>
         </Html>
@@ -235,9 +235,9 @@ function GlobeMesh({
         <sphereGeometry args={[1.6, 64, 64]} />
         <meshStandardMaterial
           map={surfaceMap}
-          color="#9aa7be"
-          roughness={0.86}
-          metalness={0.06}
+          color="#dedbd2"
+          roughness={0.99}
+          metalness={0.02}
         />
       </mesh>
 
@@ -263,8 +263,8 @@ function GlobeMesh({
             varying vec3 vNormal;
             varying vec3 vViewDirection;
             void main() {
-              float rim = pow(1.0 - max(dot(vNormal, vViewDirection), 0.0), 3.2);
-              gl_FragColor = vec4(0.44, 0.56, 1.0, rim * 0.32);
+              float rim = pow(1.0 - max(dot(vNormal, vViewDirection), 0.0), 3.6);
+              gl_FragColor = vec4(0.96, 0.96, 0.94, rim * 0.36);
             }
           `}
         />
@@ -292,8 +292,8 @@ function GlobeFallback({ onRegionSelect }: { onRegionSelect?: (region: GlobeRegi
   return (
     <div className="relative flex h-full w-full items-center justify-center" aria-hidden="true">
       <div className="relative aspect-square w-[72%] max-w-[420px]">
-        <div className="absolute inset-0 rounded-full border border-white/10 bg-[radial-gradient(circle_at_34%_28%,#2b3652_0%,#161c2d_46%,#0d1117_76%)] shadow-[inset_-30px_-20px_70px_rgba(0,0,0,0.65),0_0_120px_rgba(93,112,196,0.16)]" />
-        <div className="absolute inset-[8%] rounded-full border border-white/[0.04]" />
+        <div className="absolute inset-0 rounded-full border border-white/15 bg-[radial-gradient(circle_at_34%_28%,#2c2c30_0%,#151518_46%,#0a0a0c_76%)] shadow-[inset_-30px_-20px_70px_rgba(0,0,0,0.7)]" />
+        <div className="absolute inset-[8%] rounded-full border border-white/[0.06]" />
         {GLOBE_REGIONS.map((region) => (
           <button
             key={region.id}
@@ -302,7 +302,7 @@ function GlobeFallback({ onRegionSelect }: { onRegionSelect?: (region: GlobeRegi
             className={`absolute ${positions[region.id]} -translate-x-1/2 -translate-y-1/2`}
             tabIndex={-1}
           >
-            <span className="block h-2 w-2 rounded-full bg-accent shadow-[0_0_18px_rgba(157,176,255,0.8)]" />
+            <span className="block h-2 w-2 rounded-full bg-ink shadow-[0_0_18px_rgba(245,245,240,0.7)]" />
           </button>
         ))}
       </div>
@@ -347,7 +347,7 @@ export default function Globe3D({
       aria-label="Вращающийся глобус с регионами обучения: Европа, Азия и Северная Америка"
     >
       <div
-        className="absolute inset-0"
+        className="mono-globe absolute inset-0"
         aria-hidden="true"
         style={{
           WebkitMaskImage:
@@ -374,9 +374,9 @@ export default function Globe3D({
               }}
               frameloop={active ? 'always' : 'never'}
             >
-              <ambientLight intensity={0.7} />
-              <directionalLight position={[-4.5, 3, 5]} intensity={1.7} color="#e6ebff" />
-              <directionalLight position={[4, -2, -4]} intensity={0.35} color="#7f8fff" />
+              <ambientLight intensity={0.55} />
+              <directionalLight position={[-4.5, 3, 5]} intensity={2.4} color="#ffffff" />
+              <directionalLight position={[4, -2, -4]} intensity={0.22} color="#c6c6c0" />
 
               <Suspense fallback={null}>
                 <GlobeMesh
