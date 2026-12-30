@@ -1,0 +1,2 @@
+[18088:7660:1230/195305.903:ERROR:install_util.cc(145)] "C:\Program Files\Google\Chrome\Application\121.0.6167.140\Installer\chrmstp.exe" --configure-user-settings --verbose-logging --system-level --channel=stable --force-configure-user-settings: Не удается найти указанный файл. (0x2)
+[18088:12948:1230/195307.239:ERROR:externally_managed_app_manager.cc(633)] https://docs.google.com/spreadsheets/installwebapp?usp=chrome_default from install source 1 failed to install with reason 21
