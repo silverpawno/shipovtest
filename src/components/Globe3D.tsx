@@ -12,6 +12,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, OrbitControls, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import earthAlbedo from '../assets/earth-albedo.jpg';
+import { createCityLightsTexture } from '../lib/cityLights';
 import {
   GLOBE_REGIONS,
   type GlobeRegion,
@@ -22,6 +23,8 @@ import {
 const GLOBE_RADIUS = 1.6;
 const CAMERA_FOV = 38;
 const CAMERA_DISTANCE = 6.2;
+// Очень медленное «дыхание» Земли: полный оборот ~5 минут.
+const AUTO_ROTATE_SPEED = 0.019;
 
 function toPosition(lat: number, lng: number, radius: number): [number, number, number] {
   const phi = (90 - lat) * (Math.PI / 180);
@@ -202,6 +205,8 @@ function GlobeMesh({
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const surfaceMap = useTexture(earthAlbedo);
+  const lightsCanvas = useMemo(() => createCityLightsTexture(), []);
+  const lightsMap = useMemo(() => new THREE.CanvasTexture(lightsCanvas), [lightsCanvas]);
 
   useLayoutEffect(() => {
     if (surfaceMap) {
@@ -209,7 +214,13 @@ function GlobeMesh({
       surfaceMap.anisotropy = 4;
       surfaceMap.needsUpdate = true;
     }
-  }, [surfaceMap]);
+
+    lightsMap.colorSpace = THREE.SRGBColorSpace;
+    lightsMap.anisotropy = 4;
+    lightsMap.needsUpdate = true;
+  }, [surfaceMap, lightsMap]);
+
+  useEffect(() => () => lightsMap.dispose(), [lightsMap]);
 
   useFrame((_, delta) => {
     const group = groupRef.current;
@@ -230,7 +241,7 @@ function GlobeMesh({
     }
 
     if (animate) {
-      group.rotation.y += smoothDelta * 0.045;
+      group.rotation.y += smoothDelta * AUTO_ROTATE_SPEED;
     }
   });
 
@@ -240,9 +251,12 @@ function GlobeMesh({
         <sphereGeometry args={[GLOBE_RADIUS, 64, 64]} />
         <meshStandardMaterial
           map={surfaceMap}
-          color="#dedbd2"
-          roughness={0.99}
+          color="#8f8f8b"
+          roughness={0.98}
           metalness={0.02}
+          emissive="#ffe7c2"
+          emissiveMap={lightsMap}
+          emissiveIntensity={1.35}
         />
       </mesh>
 
@@ -401,9 +415,9 @@ export default function Globe3D({
               }}
               frameloop={active ? 'always' : 'never'}
             >
-              <ambientLight intensity={0.55} />
-              <directionalLight position={[-4.5, 3, 5]} intensity={2.4} color="#ffffff" />
-              <directionalLight position={[4, -2, -4]} intensity={0.22} color="#c6c6c0" />
+              <ambientLight intensity={0.52} />
+              <directionalLight position={[-4.5, 3, 5]} intensity={1.75} color="#ffffff" />
+              <directionalLight position={[4, -2, -4]} intensity={0.2} color="#c6c6c0" />
 
               <Suspense fallback={null}>
                 <GlobeMesh

@@ -189,7 +189,7 @@ export default function Questionnaire() {
       <header className="fixed left-0 right-0 top-0 z-30 border-b border-line bg-bg">
         <div className="mx-auto flex max-w-2xl items-center gap-5 px-5 py-3.5 sm:px-8">
           <a href="#top" aria-label="VECTOR.">
-            <VectorLogo markSize={20} wordmarkClassName="text-[13px]" />
+            <VectorLogo markSize={28} wordmarkClassName="text-[17px]" />
           </a>
 
           <div className="min-w-0 flex-1">
@@ -365,7 +365,7 @@ export default function Questionnaire() {
                       }`}
                     >
                       {studyCountriesRu[item] || item}
-                      {active && <Check size={13} className="shrink-0 text-ink" />}
+                      {active && <Check size={15} className="shrink-0 text-ink" />}
                     </button>
                   );
                 })}

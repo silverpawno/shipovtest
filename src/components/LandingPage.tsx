@@ -4,6 +4,7 @@ import { GLOBE_REGIONS, type GlobeRegion } from '../lib/regions';
 import AuthModal from './AuthModal';
 import AudioToggle from './AudioToggle';
 import VectorLogo from './VectorLogo';
+import CoverageMap from './CoverageMap';
 import { universities } from '../data/universities';
 import { formatMoney } from '../lib/format';
 import { estimateUniversityMatch, type MatchInput } from '../lib/matching';
@@ -29,12 +30,6 @@ const REGION_GRANT: Record<GlobeRegion, string> = {
   europe: 'гранты и обучение от €0',
   asia: 'стипендии до 100%',
   'north-america': 'need-based помощь',
-};
-
-const REGION_POSITION: Record<GlobeRegion, string> = {
-  'north-america': 'left-[24%] top-[40%]',
-  europe: 'left-[52%] top-[30%]',
-  asia: 'left-[74%] top-[48%]',
 };
 
 const TIERS: Array<{
@@ -93,7 +88,15 @@ const CONS = [
   'Требования нужно сверять на официальном сайте вуза.',
 ];
 
-export default function LandingPage() {
+interface LandingPageProps {
+  isAuthenticated?: boolean;
+  onOpenWorkspace?: () => void;
+}
+
+export default function LandingPage({
+  isAuthenticated = false,
+  onOpenWorkspace,
+}: LandingPageProps) {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [activeRegion, setActiveRegion] = useState<GlobeRegion | null>(null);
@@ -148,7 +151,7 @@ export default function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="wrap flex h-16 items-center justify-between gap-4">
           <a href="#top" aria-label="VECTOR. — на главную">
-            <VectorLogo markSize={22} />
+            <VectorLogo markSize={30} wordmarkClassName="text-[18px]" />
           </a>
 
           <nav className="hidden items-center gap-8 md:flex" aria-label="Основная навигация">
@@ -168,21 +171,34 @@ export default function LandingPage() {
 
           <div className="flex items-center gap-2">
             <AudioToggle />
-            <button
-              type="button"
-              onClick={() => openAuth('signin')}
-              className="btn-ghost btn-sm hidden sm:inline-flex"
-            >
-              Войти
-            </button>
-            <button
-              type="button"
-              onClick={() => openAuth('signup')}
-              className="btn-primary btn-sm"
-            >
-              Начать
-              <ArrowUpRight size={12} />
-            </button>
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={onOpenWorkspace}
+                className="btn-primary btn-sm"
+              >
+                Кабинет
+                <ArrowUpRight size={13} />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuth('signin')}
+                  className="btn-ghost btn-sm hidden sm:inline-flex"
+                >
+                  Войти
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth('signup')}
+                  className="btn-primary btn-sm"
+                >
+                  Начать
+                  <ArrowUpRight size={12} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -213,21 +229,39 @@ export default function LandingPage() {
               </p>
 
               <div className="mt-9 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => openAuth('signup')}
-                  className="btn-primary"
-                >
-                  Создать профиль
-                  <ArrowUpRight size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuth('signin')}
-                  className="btn-secondary"
-                >
-                  Войти в кабинет
-                </button>
+                {isAuthenticated ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onOpenWorkspace}
+                      className="btn-primary"
+                    >
+                      Открыть кабинет
+                      <ArrowUpRight size={14} />
+                    </button>
+                    <a href="#how" className="btn-secondary">
+                      Как это работает
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signup')}
+                      className="btn-primary"
+                    >
+                      Создать профиль
+                      <ArrowUpRight size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signin')}
+                      className="btn-secondary"
+                    >
+                      Войти в кабинет
+                    </button>
+                  </>
+                )}
               </div>
 
               <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-line pt-5 text-[10.5px] uppercase tracking-[0.1em] text-ink-3 sm:flex sm:flex-wrap sm:items-center">
@@ -443,7 +477,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Abstract coverage map */}
+            {/* Real world coverage map */}
             <div className="border border-line">
               <div className="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
                 <span className="text-[9.5px] uppercase tracking-[0.22em] text-ink-2">
@@ -454,50 +488,12 @@ export default function LandingPage() {
                 </span>
               </div>
 
-              <div
-                className="relative aspect-[16/10] overflow-hidden"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px)',
-                  backgroundSize: '44px 44px',
-                }}
-                aria-hidden="true"
-              >
-                <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-line-strong/40" />
-                <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-line-strong/40" />
-
-                {regionStats.map((region) => {
-                  const isActive = displayRegion === region.id;
-                  return (
-                    <button
-                      key={region.id}
-                      type="button"
-                      onClick={() => selectRegion(region.id)}
-                      onMouseEnter={() => setHoverRegion(region.id)}
-                      onMouseLeave={() => setHoverRegion(null)}
-                      className={`absolute ${REGION_POSITION[region.id]} -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 hover:scale-105`}
-                    >
-                      <span className="relative flex h-7 w-7 items-center justify-center">
-                        <span
-                          className={`absolute inset-0 border ${
-                            isActive ? 'border-ink' : 'border-line-strong'
-                          }`}
-                        />
-                        <span
-                          className={`h-1.5 w-1.5 ${isActive ? 'bg-ink' : 'bg-ink-2'}`}
-                        />
-                      </span>
-                      <span
-                        className={`mt-1.5 block whitespace-nowrap text-[8.5px] uppercase tracking-[0.16em] ${
-                          isActive ? 'text-ink' : 'text-ink-3'
-                        }`}
-                      >
-                        {region.label}
-                        <span className="ml-1 tnum text-ink-3">{region.count}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="border-b border-line px-2 py-3 sm:px-3">
+                <CoverageMap
+                  activeRegion={displayRegion}
+                  onSelect={selectRegion}
+                  onHover={setHoverRegion}
+                />
               </div>
 
               <div className="divide-y divide-line border-t border-line">
@@ -576,7 +572,7 @@ export default function LandingPage() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.06em] text-ink">
-                          {Icon && <Icon size={13} className="text-ink-3" />}
+                          {Icon && <Icon size={17} className="text-ink-3" />}
                           {item.title}
                         </span>
                         <span className="mt-1 block text-[11.5px] leading-relaxed text-ink-3">
@@ -786,19 +782,25 @@ export default function LandingPage() {
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => openAuth('signup')}
+                onClick={isAuthenticated ? onOpenWorkspace : () => openAuth('signup')}
                 className="btn-primary"
               >
-                Создать профиль
-                <ArrowUpRight size={13} />
+                {isAuthenticated ? 'Открыть кабинет' : 'Создать профиль'}
+                <ArrowUpRight size={14} />
               </button>
-              <button
-                type="button"
-                onClick={() => openAuth('signin')}
-                className="btn-secondary"
-              >
-                У меня есть аккаунт
-              </button>
+              {isAuthenticated ? (
+                <a href="#how" className="btn-secondary">
+                  Как это работает
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAuth('signin')}
+                  className="btn-secondary"
+                >
+                  У меня есть аккаунт
+                </button>
+              )}
             </div>
 
             <div className="mx-auto mt-10 flex max-w-lg flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-line pt-5 text-[9.5px] uppercase tracking-[0.16em] text-ink-3">
@@ -813,7 +815,7 @@ export default function LandingPage() {
       <footer className="border-t border-line">
         <div className="wrap flex flex-col items-start justify-between gap-6 py-9 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
-            <VectorLogo markSize={20} />
+            <VectorLogo markSize={24} wordmarkClassName="text-[15px]" />
             <span className="text-[9.5px] uppercase tracking-[0.18em] text-ink-3">© 2026</span>
           </div>
 
@@ -827,6 +829,15 @@ export default function LandingPage() {
             <a href="#pricing" className="link-quiet">
               Тарифы
             </a>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={onOpenWorkspace}
+                className="link-quiet"
+              >
+                Кабинет
+              </button>
+            )}
             <span className="text-[9.5px] uppercase tracking-[0.16em] text-ink-3">
               Сделано для студентов СНГ
             </span>

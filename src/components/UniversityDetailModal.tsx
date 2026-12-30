@@ -94,10 +94,10 @@ export default function UniversityDetailModal({
           <img
             src={university.gallery[galleryIndex]}
             alt={`${university.nameRu} — фото ${galleryIndex + 1}`}
-            className="h-full w-full object-cover grayscale contrast-[1.06]"
+            className="h-full w-full object-cover contrast-[1.02]"
             key={galleryIndex}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0c] via-[#0a0a0c]/25 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0c] via-[#0a0a0c]/20 to-transparent" />
 
           <button
             ref={closeRef}

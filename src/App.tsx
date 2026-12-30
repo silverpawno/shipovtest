@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useAuth } from './context/AuthContext';
 import VectorLogo from './components/VectorLogo';
 
@@ -19,12 +19,17 @@ function PageFallback() {
 
 export default function App() {
   const { user, profile, loading } = useAuth();
+  const [authedView, setAuthedView] = useState<'workspace' | 'home'>('workspace');
+
+  useEffect(() => {
+    if (user) setAuthedView('workspace');
+  }, [user]);
 
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg px-6">
         <div className="flex flex-col items-center gap-5">
-          <VectorLogo markSize={30} wordmarkClassName="text-[18px]" />
+          <VectorLogo markSize={38} wordmarkClassName="text-[22px]" />
           <p className="text-[10px] uppercase tracking-[0.22em] text-ink-3">
             Загружаем профиль…
           </p>
@@ -37,7 +42,17 @@ export default function App() {
     <Suspense fallback={<PageFallback />}>
       {!user && <LandingPage />}
       {user && (!profile || !profile.profile_completed) && <Questionnaire />}
-      {user && profile && profile.profile_completed && <Dashboard />}
+      {user &&
+        profile &&
+        profile.profile_completed &&
+        (authedView === 'home' ? (
+          <LandingPage
+            isAuthenticated
+            onOpenWorkspace={() => setAuthedView('workspace')}
+          />
+        ) : (
+          <Dashboard onOpenHome={() => setAuthedView('home')} />
+        ))}
     </Suspense>
   );
 }

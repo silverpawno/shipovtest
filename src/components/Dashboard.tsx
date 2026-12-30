@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   BookOpen,
   Briefcase,
@@ -14,9 +15,11 @@ import {
   Check,
   ChevronRight,
   Circle,
+  Clock,
   Compass,
   DollarSign,
   FileText,
+  Home,
   Kanban,
   ListChecks,
   LogOut,
@@ -80,8 +83,12 @@ import VectorLogo from './VectorLogo';
 import Modal from './ui/Modal';
 
 type AppStage = 'research' | 'essay' | 'submitted' | 'accepted';
-type TabId = 'ai' | 'catalog' | 'pipeline' | 'portfolio' | 'insights';
+type TabId = 'ai' | 'catalog' | 'pipeline' | 'portfolio' | 'compare' | 'insights';
 type AiMode = 'resume' | 'essay';
+
+interface DashboardProps {
+  onOpenHome?: () => void;
+}
 
 interface PortfolioItem {
   id: string;
@@ -133,10 +140,11 @@ const CHECKLIST_CATEGORY: Record<string, string> = {
 };
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof Compass }> = [
-  { id: 'ai', label: 'Подбор', icon: Compass },
+  { id: 'ai', label: 'Обзор', icon: Compass },
   { id: 'catalog', label: 'Каталог', icon: ListChecks },
   { id: 'pipeline', label: 'Трекер', icon: Kanban },
   { id: 'portfolio', label: 'Портфолио', icon: Briefcase },
+  { id: 'compare', label: 'Сравнение', icon: ArrowLeftRight },
   { id: 'insights', label: 'Аналитика', icon: Sparkles },
 ];
 
@@ -167,7 +175,7 @@ function deadlineTone(days: number | null): string {
   return 'text-ink-3';
 }
 
-export default function Dashboard() {
+export default function Dashboard({ onOpenHome }: DashboardProps) {
   const { user, profile, signOut, refreshProfile } = useAuth();
 
   const [universities, setUniversities] = useState<SavedUniversity[]>([]);
@@ -181,6 +189,7 @@ export default function Dashboard() {
   } | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>('ai');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCountry, setSelectedCountry] = useState('all');
@@ -332,6 +341,35 @@ export default function Dashboard() {
     );
   }, [universities]);
 
+  const compareUniversities = useMemo(
+    () =>
+      compareIds
+        .map((id) => allUniversities.find((university) => university.id === id))
+        .filter((university): university is University => Boolean(university)),
+    [compareIds]
+  );
+
+  const profileStrength = useMemo(() => {
+    const checks = [
+      { label: 'Имя', done: Boolean(profile?.full_name) },
+      { label: 'Страна', done: Boolean(profile?.country) },
+      { label: 'Направление', done: Boolean(profile?.specialty) },
+      { label: 'GPA', done: (profile?.gpa ?? 0) > 0 },
+      { label: 'IELTS', done: (profile?.ielts_score ?? 0) > 0 },
+      { label: 'Целевые страны', done: (profile?.desired_countries?.length ?? 0) > 0 },
+      { label: 'Портфолио', done: portfolio.length > 0 },
+      { label: 'Шаги', done: totalItems > 0 && completedItems === totalItems },
+    ];
+    const done = checks.filter((check) => check.done).length;
+
+    return {
+      done,
+      total: checks.length,
+      percent: Math.round((done / checks.length) * 100),
+      missing: checks.filter((check) => !check.done).map((check) => check.label),
+    };
+  }, [profile, portfolio.length, completedItems, totalItems]);
+
   const nearestTasks = useMemo(
     () =>
       checklist
@@ -340,6 +378,16 @@ export default function Dashboard() {
         .slice(0, 4),
     [checklist]
   );
+
+  const nextDeadline = nearestTasks[0];
+  const nextAction =
+    (profile?.ielts_score ?? 0) > 0 && (profile?.ielts_score ?? 0) < 6.5
+      ? 'Поднять IELTS до 6.5'
+      : portfolio.length === 0
+        ? 'Добавить первый проект'
+        : completedItems < totalItems
+          ? 'Закрыть ближайший шаг'
+          : 'Подать заявки в 3–5 вузов';
 
   const desiredCountriesLabel = useMemo(() => {
     const list = profile?.desired_countries ?? [];
@@ -636,6 +684,16 @@ export default function Dashboard() {
     setMaxBudget(50000);
   };
 
+  const toggleCompare = (universityId: string) => {
+    setCompareIds((current) => {
+      if (current.includes(universityId)) {
+        return current.filter((id) => id !== universityId);
+      }
+      if (current.length >= 3) return current;
+      return [...current, universityId];
+    });
+  };
+
   const activeNoteUniversity =
     universities.find((item) => item.university_id === activeNoteUniId) || null;
 
@@ -660,6 +718,7 @@ export default function Dashboard() {
     catalog: allUniversities.length,
     pipeline: universities.length,
     portfolio: portfolio.length,
+    compare: compareIds.length,
     insights: null,
   };
 
@@ -673,11 +732,22 @@ export default function Dashboard() {
       <header className="sticky top-0 z-40 border-b border-line bg-bg">
         <div className="wrap flex h-16 items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <VectorLogo markSize={20} wordmarkClassName="text-[14px]" />
+            <VectorLogo markSize={30} wordmarkClassName="text-[19px]" />
             <span className="badge badge-neutral hidden sm:inline-flex">кабинет</span>
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenHome && (
+              <button
+                type="button"
+                onClick={onOpenHome}
+                className="btn-ghost btn-sm"
+                title="На главную"
+              >
+                <Home size={16} />
+                <span className="hidden sm:inline">Главная</span>
+              </button>
+            )}
             <AudioToggle />
 
             <button
@@ -759,7 +829,7 @@ export default function Dashboard() {
                   <dt className="text-[10px] font-medium uppercase tracking-[0.14em] text-ink-3">
                     {metric.label}
                   </dt>
-                  <dd className="metric-value mt-1.5 truncate text-[14px] font-medium text-ink">
+                  <dd className="metric-value mt-1.5 text-[14px] font-medium leading-snug text-ink">
                     {metric.value}
                   </dd>
                 </div>
@@ -794,7 +864,7 @@ export default function Dashboard() {
                 aria-current={isActive ? 'page' : undefined}
                 className="tab-item"
               >
-                <Icon size={15} />
+                <Icon size={17} />
                 {tab.label}
                 {tabCounts[tab.id] !== null && (
                   <span className="tnum text-[10.5px] text-ink-3">{tabCounts[tab.id]}</span>
@@ -804,9 +874,242 @@ export default function Dashboard() {
           })}
         </nav>
 
-        {/* AI matching */}
+        {/* Overview hub + AI matching */}
         {activeTab === 'ai' && (
-          <div className="mt-7 grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="mt-7 space-y-8">
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  {
+                    label: 'Средний шанс',
+                    value: `${averageMatch}%`,
+                    note: 'по вашему подбору',
+                  },
+                  {
+                    label: 'Шаги подготовки',
+                    value: `${completedItems}/${totalItems}`,
+                    note: totalItems > 0 ? `${checklistProgress}% готовности` : 'нет шагов',
+                  },
+                  {
+                    label: 'Ближайший дедлайн',
+                    value: nextDeadline
+                      ? `${Math.max(0, daysUntil(nextDeadline.deadline) ?? 0)} дн.`
+                      : '—',
+                    note: nextDeadline
+                      ? formatShortDate(new Date(nextDeadline.deadline || ''))
+                      : 'всё спокойно',
+                  },
+                  {
+                    label: 'Проекты',
+                    value: String(portfolio.length),
+                    note: 'в портфолио',
+                  },
+                ].map((metric) => (
+                  <div key={metric.label} className="glass-panel px-4 py-4">
+                    <p className="text-[9px] uppercase tracking-[0.18em] text-ink-3">
+                      {metric.label}
+                    </p>
+                    <p className="metric-value mt-2 text-[26px] font-semibold leading-none text-ink">
+                      {metric.value}
+                    </p>
+                    <p className="mt-1.5 text-[10px] text-ink-3">{metric.note}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-[1.1fr_0.9fr]">
+                <section className="glass-panel p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
+                      Быстрый старт
+                    </h2>
+                    <span className="text-[9px] uppercase tracking-[0.14em] text-ink-3">
+                      ежедневный маршрут
+                    </span>
+                  </div>
+
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {[
+                      {
+                        icon: FileText,
+                        title: 'Аудит резюме',
+                        note: 'Структура и результаты',
+                        action: () => openAiWorkspace('resume'),
+                      },
+                      {
+                        icon: PenLine,
+                        title: 'Каркас эссе',
+                        note: 'Четыре смысловых блока',
+                        action: () => openAiWorkspace('essay'),
+                      },
+                      {
+                        icon: ArrowLeftRight,
+                        title: 'Сравнить вузы',
+                        note: 'До трёх программ рядом',
+                        action: () => setActiveTab('catalog'),
+                      },
+                      {
+                        icon: Clock,
+                        title: 'Дедлайны',
+                        note: 'Шаги и сроки',
+                        action: () => setActiveTab('pipeline'),
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.title}
+                          type="button"
+                          onClick={item.action}
+                          className="group flex items-center gap-3 border border-line px-3 py-3 text-left transition-colors hover:border-line-strong hover:bg-white/[0.03]"
+                        >
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-line text-ink-2">
+                            <Icon size={18} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-[11.5px] font-medium text-ink">
+                              {item.title}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[9.5px] uppercase tracking-[0.1em] text-ink-3">
+                              {item.note}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="glass-panel p-5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
+                      Сила профиля
+                    </h2>
+                    <span className="metric-value text-[24px] font-semibold leading-none text-ink">
+                      {profileStrength.percent}%
+                    </span>
+                  </div>
+
+                  <div
+                    className="mt-3 h-[3px] w-full bg-line"
+                    role="progressbar"
+                    aria-valuenow={profileStrength.percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="h-full bg-ink transition-all duration-500"
+                      style={{ width: `${profileStrength.percent}%` }}
+                    />
+                  </div>
+
+                  <p className="mt-3 text-[10.5px] leading-relaxed text-ink-3">
+                    Следующий шаг: <span className="text-ink-2">{nextAction}</span>
+                  </p>
+                  {profileStrength.missing.length > 0 && (
+                    <p className="mt-1.5 text-[9.5px] uppercase leading-relaxed tracking-[0.08em] text-ink-3">
+                      Не хватает: {profileStrength.missing.slice(0, 3).join(' · ')}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsProfileOpen(true)}
+                    className="btn-secondary btn-sm mt-4"
+                  >
+                    <Pencil size={13} />
+                    Дозаполнить профиль
+                  </button>
+                </section>
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-[1.1fr_0.9fr]">
+                <section className="glass-panel p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
+                      Персональные рекомендации
+                    </h2>
+                    <span className="text-[9px] uppercase tracking-[0.14em] text-ink-3">
+                      под ваш профиль
+                    </span>
+                  </div>
+
+                  <div className="mt-3 divide-y divide-line border-t border-line">
+                    {insights.map((insight, index) => (
+                      <div key={insight.title} className="flex gap-3 py-3">
+                        <span className="tnum pt-0.5 text-[9px] tracking-[0.14em] text-ink-3">
+                          {String(index + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[11.5px] font-medium text-ink">{insight.title}</p>
+                          <p className="mt-1 text-[10.5px] leading-relaxed text-ink-3">
+                            {insight.text}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="glass-panel p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
+                      Ближайший фокус
+                    </h2>
+                    <span className="text-[9px] uppercase tracking-[0.14em] text-ink-3">
+                      {todayLabel}
+                    </span>
+                  </div>
+
+                  {nextDeadline ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('pipeline')}
+                      className="mt-3 flex w-full items-start justify-between gap-3 border border-line p-3 text-left transition-colors hover:border-line-strong"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-[11.5px] leading-snug text-ink">
+                          {nextDeadline.title}
+                        </span>
+                        <span className="mt-1 block text-[9.5px] uppercase tracking-[0.12em] text-ink-3">
+                          {nextDeadline.deadline
+                            ? formatShortDate(new Date(nextDeadline.deadline))
+                            : 'без даты'}
+                        </span>
+                      </span>
+                      <span className="tnum shrink-0 text-[11px] text-ink-2">
+                        {Math.max(0, daysUntil(nextDeadline.deadline) ?? 0)} дн.
+                      </span>
+                    </button>
+                  ) : (
+                    <p className="mt-3 border border-line p-3 text-[11px] leading-relaxed text-ink-3">
+                      Активных дедлайнов нет. Пересчитайте подбор, чтобы обновить шаги.
+                    </p>
+                  )}
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="border border-line px-3 py-2.5">
+                      <p className="metric-value text-[18px] font-semibold leading-none text-ink">
+                        {universities.length}
+                      </p>
+                      <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-ink-3">
+                        программ в подборе
+                      </p>
+                    </div>
+                    <div className="border border-line px-3 py-2.5">
+                      <p className="metric-value text-[18px] font-semibold leading-none text-ink">
+                        {profileStrength.done}/{profileStrength.total}
+                      </p>
+                      <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-ink-3">
+                        пунктов профиля
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-4">
                 <h2 className="text-[14px] font-medium text-ink">Рекомендованные программы</h2>
@@ -902,18 +1205,18 @@ export default function Dashboard() {
 
                             <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-ink-3">
                               <span className="inline-flex items-center gap-1.5">
-                                <DollarSign size={11} />
+                                <DollarSign size={13} />
                                 <span className="tnum">
                                   {formatMoney(item.tuition_fee)} / год
                                 </span>
                               </span>
                               <span className="inline-flex items-center gap-1.5">
-                                <Calendar size={11} />
+                                <Calendar size={13} />
                                 до {formatApplicationDeadline(item.university_id)}
                               </span>
                               {fullUniversity && (
                                 <span className="hidden items-center gap-1.5 sm:inline-flex">
-                                  <BookOpen size={11} />
+                                  <BookOpen size={13} />
                                   {fullUniversity.specialtiesRu[0]}
                                 </span>
                               )}
@@ -1014,7 +1317,7 @@ export default function Dashboard() {
                               item.is_completed ? 'text-safety' : 'text-ink-3'
                             }`}
                           >
-                            {item.is_completed ? <Check size={14} /> : <Circle size={14} />}
+                            {item.is_completed ? <Check size={16} /> : <Circle size={16} />}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span
@@ -1059,8 +1362,8 @@ export default function Dashboard() {
                   onClick={() => openAiWorkspace('resume')}
                   className="tool-row"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-line bg-white/[0.03] text-ink-2">
-                    <FileText size={14} />
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-white/[0.03] text-ink-2">
+                    <FileText size={18} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-medium text-ink">Аудит резюме</span>
@@ -1068,7 +1371,7 @@ export default function Dashboard() {
                       Структура, результаты, глаголы
                     </span>
                   </span>
-                  <ChevronRight size={14} className="shrink-0 text-ink-3" />
+                  <ChevronRight size={16} className="shrink-0 text-ink-3" />
                 </button>
 
                 <button
@@ -1076,8 +1379,8 @@ export default function Dashboard() {
                   onClick={() => openAiWorkspace('essay')}
                   className="tool-row"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none border border-line bg-white/[0.03] text-ink-2">
-                    <PenLine size={14} />
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-white/[0.03] text-ink-2">
+                    <PenLine size={18} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-medium text-ink">Помощь с эссе</span>
@@ -1085,10 +1388,11 @@ export default function Dashboard() {
                       Каркас и первые абзацы
                     </span>
                   </span>
-                  <ChevronRight size={14} className="shrink-0 text-ink-3" />
+                  <ChevronRight size={16} className="shrink-0 text-ink-3" />
                 </button>
               </section>
             </aside>
+            </div>
           </div>
         )}
 
@@ -1203,14 +1507,14 @@ export default function Dashboard() {
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`badge ${meta.badge}`}>
-                            <Icon size={11} />
+                            <Icon size={13} />
                             {meta.label}
                           </span>
                           <span className="tnum text-[11px] text-ink-3">
                             {match.matchScore}%
                           </span>
                           <span className="badge badge-neutral ml-auto">
-                            <MapPin size={10} />
+                            <MapPin size={12} />
                             {university.countryRu}, {university.cityRu}
                           </span>
                         </div>
@@ -1237,29 +1541,46 @@ export default function Dashboard() {
                       <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-3">
                           <span className="inline-flex items-center gap-1.5">
-                            <DollarSign size={11} />
+                            <DollarSign size={13} />
                             <span className="tnum">{formatMoney(university.tuitionUsd)}</span>
                           </span>
                           <span className="inline-flex items-center gap-1.5">
-                            <Calendar size={11} />
+                            <Calendar size={13} />
                             до {formatApplicationDeadline(university.id)}
                           </span>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedUni({
-                              uni: university,
-                              category: match.category,
-                              matchScore: match.matchScore,
-                            })
-                          }
-                          className="btn-icon"
-                          aria-label={`Открыть ${university.nameRu}`}
-                        >
-                          <ArrowUpRight size={14} />
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleCompare(university.id)}
+                            aria-pressed={compareIds.includes(university.id)}
+                            aria-label={`Сравнить ${university.nameRu}`}
+                            title="Добавить к сравнению"
+                            className={`btn-icon ${
+                              compareIds.includes(university.id)
+                                ? 'border-ink text-ink'
+                                : ''
+                            }`}
+                          >
+                            <ArrowLeftRight size={15} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedUni({
+                                uni: university,
+                                category: match.category,
+                                matchScore: match.matchScore,
+                              })
+                            }
+                            className="btn-icon"
+                            aria-label={`Открыть ${university.nameRu}`}
+                          >
+                            <ArrowUpRight size={15} />
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -1408,6 +1729,220 @@ export default function Dashboard() {
                   </article>
                 ))}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Compare */}
+        {activeTab === 'compare' && (
+          <div className="mt-7 space-y-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h2 className="text-[14px] font-medium text-ink">Сравнение университетов</h2>
+                <p className="mt-1 text-[11.5px] text-ink-3">
+                  До трёх программ рядом: шанс, стоимость, требования и дедлайн.
+                </p>
+              </div>
+              {compareUniversities.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('catalog')}
+                    className="btn-secondary btn-sm"
+                  >
+                    <Plus size={13} />
+                    Добавить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompareIds([])}
+                    className="btn-ghost btn-sm"
+                  >
+                    Очистить
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {compareUniversities.length === 0 ? (
+              <div className="glass-panel px-6 py-14 text-center">
+                <span className="mx-auto flex h-14 w-14 items-center justify-center border border-line text-ink-2">
+                  <ArrowLeftRight size={24} />
+                </span>
+                <p className="mt-5 text-[13px] text-ink-2">Пока ничего не выбрано</p>
+                <p className="mx-auto mt-1.5 max-w-sm text-[11.5px] leading-relaxed text-ink-3">
+                  Откройте каталог и добавьте до трёх университетов кнопкой сравнения.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('catalog')}
+                  className="btn-primary btn-sm mt-5"
+                >
+                  Перейти в каталог
+                  <ArrowUpRight size={13} />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`grid gap-3 ${
+                    compareUniversities.length === 1 ? '' : 'md:grid-cols-2 xl:grid-cols-3'
+                  }`}
+                >
+                  {compareUniversities.map((university) => {
+                    const match = estimateUniversityMatch(university, matchInput);
+                    const meta = CATEGORY_META[match.category];
+                    const Icon = meta.icon;
+
+                    return (
+                      <article key={university.id} className="glass-panel flex flex-col p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`badge ${meta.badge}`}>
+                            <Icon size={13} />
+                            {meta.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompare(university.id)}
+                            aria-label={`Убрать ${university.nameRu} из сравнения`}
+                            className="btn-icon h-7 w-7 border-transparent text-ink-3 hover:text-danger"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+
+                        <h3 className="mt-3 font-display text-[14px] font-medium leading-snug text-ink">
+                          {university.nameRu}
+                        </h3>
+                        <p className="mt-1 text-[10.5px] text-ink-3">
+                          {university.countryRu} · {university.cityRu}
+                        </p>
+
+                        <div className="mt-4 grid grid-cols-2 border-l border-t border-line">
+                          <div className="border-b border-r border-line px-3 py-2.5">
+                            <p className="metric-value text-[18px] font-semibold leading-none text-ink">
+                              {match.matchScore}%
+                            </p>
+                            <p className="mt-1 text-[8.5px] uppercase tracking-[0.12em] text-ink-3">
+                              шанс
+                            </p>
+                          </div>
+                          <div className="border-b border-r border-line px-3 py-2.5">
+                            <p className="metric-value text-[18px] font-semibold leading-none text-ink">
+                              {formatMoney(university.tuitionUsd)}
+                            </p>
+                            <p className="mt-1 text-[8.5px] uppercase tracking-[0.12em] text-ink-3">
+                              в год
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedUni({
+                              uni: university,
+                              category: match.category,
+                              matchScore: match.matchScore,
+                            })
+                          }
+                          className="btn-secondary btn-sm mt-4"
+                        >
+                          Открыть карточку
+                          <ArrowUpRight size={13} />
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                <div className="overflow-x-auto border border-line">
+                  <table className="w-full min-w-[560px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-line">
+                        <th className="w-40 px-4 py-3 text-[9px] font-medium uppercase tracking-[0.16em] text-ink-3">
+                          Параметр
+                        </th>
+                        {compareUniversities.map((university) => (
+                          <th
+                            key={university.id}
+                            className="px-4 py-3 text-[11px] font-medium text-ink"
+                          >
+                            {university.nameRu}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(
+                        [
+                          {
+                            label: 'Шанс',
+                            get: (university: University) =>
+                              `${estimateUniversityMatch(university, matchInput).matchScore}%`,
+                          },
+                          {
+                            label: 'Категория',
+                            get: (university: University) =>
+                              CATEGORY_META[
+                                estimateUniversityMatch(university, matchInput).category
+                              ].label,
+                          },
+                          {
+                            label: 'Обучение / год',
+                            get: (university: University) => formatMoney(university.tuitionUsd),
+                          },
+                          {
+                            label: 'QS рейтинг',
+                            get: (university: University) => `#${university.qsRank}`,
+                          },
+                          {
+                            label: 'Мин. GPA',
+                            get: (university: University) => university.minGpa.toFixed(2),
+                          },
+                          {
+                            label: 'Мин. IELTS',
+                            get: (university: University) => university.minIelts.toFixed(1),
+                          },
+                          {
+                            label: 'Локация',
+                            get: (university: University) =>
+                              `${university.countryRu}, ${university.cityRu}`,
+                          },
+                          {
+                            label: 'Специальности',
+                            get: (university: University) =>
+                              university.specialtiesRu.slice(0, 2).join(', '),
+                          },
+                          {
+                            label: 'Дедлайн',
+                            get: (university: University) =>
+                              formatApplicationDeadline(university.id),
+                          },
+                        ] as Array<{ label: string; get: (university: University) => string }>
+                      ).map((row) => (
+                        <tr key={row.label} className="border-b border-line last:border-0">
+                          <th className="px-4 py-3 text-[9.5px] font-medium uppercase tracking-[0.12em] text-ink-3">
+                            {row.label}
+                          </th>
+                          {compareUniversities.map((university) => (
+                            <td
+                              key={university.id}
+                              className="px-4 py-3 text-[11.5px] text-ink-2"
+                            >
+                              {row.get(university)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <p className="text-[10px] uppercase tracking-[0.12em] text-ink-3">
+                  Сравнение ограничено тремя программами. Данные носят справочный характер.
+                </p>
+              </>
             )}
           </div>
         )}
@@ -1903,7 +2438,7 @@ export default function Dashboard() {
                     : 'text-ink-3 hover:text-ink-2'
                 }`}
               >
-                <Icon size={12} />
+                <Icon size={14} />
                 {item.label}
               </button>
             );
