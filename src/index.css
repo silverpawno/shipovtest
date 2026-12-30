@@ -182,9 +182,9 @@
   .display-mega {
     font-family: var(--font-display);
     font-weight: 700;
-    font-size: clamp(4.5rem, 16vw, 13.5rem);
-    line-height: 0.78;
-    letter-spacing: -0.075em;
+    font-size: clamp(3.5rem, 11.5vw, 10rem);
+    line-height: 0.8;
+    letter-spacing: -0.07em;
   }
 
   .section-title {

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, OrbitControls, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import earthAlbedo from '../assets/earth-albedo.jpg';
@@ -17,6 +17,11 @@ import {
   type GlobeRegion,
   type GlobeRegionConfig,
 } from '../lib/regions';
+
+// Фиксированная оптика: сфера всегда целиком в кадре, зум запрещён.
+const GLOBE_RADIUS = 1.6;
+const CAMERA_FOV = 38;
+const CAMERA_DISTANCE = 6.2;
 
 function toPosition(lat: number, lng: number, radius: number): [number, number, number] {
   const phi = (90 - lat) * (Math.PI / 180);
@@ -230,9 +235,9 @@ function GlobeMesh({
   });
 
   return (
-    <group ref={groupRef} rotation={[0.18, -0.52, -0.045]}>
+    <group ref={groupRef} rotation={[0, -0.52, 0]}>
       <mesh>
-        <sphereGeometry args={[1.6, 64, 64]} />
+        <sphereGeometry args={[GLOBE_RADIUS, 64, 64]} />
         <meshStandardMaterial
           map={surfaceMap}
           color="#dedbd2"
@@ -243,7 +248,7 @@ function GlobeMesh({
 
       {/* Атмосферный ореол без жёсткой границы */}
       <mesh scale={1.035}>
-        <sphereGeometry args={[1.6, 48, 48]} />
+        <sphereGeometry args={[GLOBE_RADIUS, 48, 48]} />
         <shaderMaterial
           transparent
           side={THREE.BackSide}
@@ -282,6 +287,25 @@ function GlobeMesh({
   );
 }
 
+/**
+ * OrbitControls выставляет canvas `touch-action: none`, из-за чего на телефоне
+ * страница не скроллится над глобусом. Возвращаем vertical pan после монтирования.
+ */
+function TouchScrollGuard() {
+  const gl = useThree((state) => state.gl);
+
+  useEffect(() => {
+    const element = gl.domElement;
+    const previous = element.style.touchAction;
+    element.style.touchAction = 'pan-y';
+    return () => {
+      element.style.touchAction = previous;
+    };
+  }, [gl]);
+
+  return null;
+}
+
 function GlobeFallback({ onRegionSelect }: { onRegionSelect?: (region: GlobeRegion) => void }) {
   const positions: Record<GlobeRegion, string> = {
     europe: 'left-[57%] top-[26%]',
@@ -291,7 +315,7 @@ function GlobeFallback({ onRegionSelect }: { onRegionSelect?: (region: GlobeRegi
 
   return (
     <div className="relative flex h-full w-full items-center justify-center" aria-hidden="true">
-      <div className="relative aspect-square w-[72%] max-w-[420px]">
+      <div className="relative aspect-square w-[68%] max-w-[420px]">
         <div className="absolute inset-0 rounded-full border border-white/15 bg-[radial-gradient(circle_at_34%_28%,#2c2c30_0%,#151518_46%,#0a0a0c_76%)] shadow-[inset_-30px_-20px_70px_rgba(0,0,0,0.7)]" />
         <div className="absolute inset-[8%] rounded-full border border-white/[0.06]" />
         {GLOBE_REGIONS.map((region) => (
@@ -342,35 +366,38 @@ export default function Globe3D({
   return (
     <div
       ref={ref}
-      className={`relative select-none ${className}`}
+      className={`relative touch-pan-y select-none ${className}`}
       role="img"
       aria-label="Вращающийся глобус с регионами обучения: Европа, Азия и Северная Америка"
     >
       <div
-        className="mono-globe absolute inset-0"
+        className="mono-globe absolute inset-0 touch-pan-y"
         aria-hidden="true"
         style={{
           WebkitMaskImage:
-            'radial-gradient(circle at 50% 47%, #000 56%, rgba(0,0,0,0.92) 66%, transparent 80%)',
+            'radial-gradient(circle at 50% 50%, #000 56%, rgba(0,0,0,0.92) 66%, transparent 80%)',
           maskImage:
-            'radial-gradient(circle at 50% 47%, #000 56%, rgba(0,0,0,0.92) 66%, transparent 80%)',
+            'radial-gradient(circle at 50% 50%, #000 56%, rgba(0,0,0,0.92) 66%, transparent 80%)',
         }}
       >
         {webglOk ? (
           <GlobeErrorBoundary fallback={fallback}>
             <Canvas
-              camera={{ position: [0, 0, 5.5], fov: 38 }}
+              camera={{ position: [0, 0, CAMERA_DISTANCE], fov: CAMERA_FOV }}
               dpr={[1, 1.8]}
-              style={{ background: 'transparent' }}
+              style={{ background: 'transparent', touchAction: 'pan-y' }}
               gl={{
                 antialias: true,
                 alpha: true,
                 premultipliedAlpha: false,
                 powerPreference: 'low-power',
               }}
-              onCreated={({ gl, scene }) => {
+              onCreated={({ gl, scene, camera }) => {
                 gl.setClearColor(0x000000, 0);
                 scene.background = null;
+                camera.position.set(0, 0, CAMERA_DISTANCE);
+                camera.lookAt(0, 0, 0);
+                camera.updateProjectionMatrix();
               }}
               frameloop={active ? 'always' : 'never'}
             >
@@ -390,16 +417,19 @@ export default function Globe3D({
               <StarField />
 
               <OrbitControls
-                enableZoom
+                enableZoom={false}
                 enablePan={false}
-                minDistance={3.3}
-                maxDistance={6.4}
+                target={[0, 0, 0]}
+                minDistance={CAMERA_DISTANCE}
+                maxDistance={CAMERA_DISTANCE}
                 rotateSpeed={0.42}
                 enableDamping
                 dampingFactor={0.06}
                 minPolarAngle={Math.PI / 3.1}
                 maxPolarAngle={(Math.PI * 2) / 3}
               />
+
+              <TouchScrollGuard />
             </Canvas>
           </GlobeErrorBoundary>
         ) : (

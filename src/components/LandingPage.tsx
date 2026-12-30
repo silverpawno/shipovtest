@@ -191,7 +191,7 @@ export default function LandingPage() {
         {/* Hero */}
         <section className="border-b border-line">
           <div className="wrap grid items-center gap-10 pb-12 pt-12 sm:pt-16 lg:grid-cols-[1.04fr_0.96fr] lg:gap-10 lg:pb-10 lg:pt-20">
-            <div className="relative z-10">
+            <div className="relative z-10 min-w-0">
               <div className="flex flex-col gap-2 border-b border-line pb-3.5 text-[9.5px] uppercase tracking-[0.24em] text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <span>Admissions intelligence</span>
                 <span className="tnum">
@@ -238,7 +238,7 @@ export default function LandingPage() {
             </div>
 
             {/* Frameless monochrome globe */}
-            <div className="relative -mx-5 sm:mx-0">
+            <div className="relative -mx-5 min-w-0 sm:mx-0">
               <div className="relative h-[360px] sm:h-[460px] lg:h-[560px]">
                 <Suspense fallback={<GlobeSkeleton />}>
                   <Globe3D
