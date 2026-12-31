@@ -60,9 +60,73 @@ export interface University {
   requirements: string[];
   grants: string[];
   gallery: string[];
+  /** Необязательная заметка о дедлайне, которую правит админка. */
+  deadlineNote?: string;
 }
 
 export interface UniversityMatch extends University {
   category: UniversityCategory;
   matchScore: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Application Vault (Документы)                                       */
+/* ------------------------------------------------------------------ */
+
+export type DocumentStatus = 'draft' | 'review' | 'ready' | 'sent';
+
+export interface VaultDocument {
+  id: string;
+  title: string;
+  category: 'Identity' | 'Academic' | 'Tests' | 'Essays' | 'Recommendations';
+  status: DocumentStatus;
+  versionNote: string;
+  deadline: string | null;
+  universityId: string | null;
+  updatedAt: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Community (структурированные треды)                                 */
+/* ------------------------------------------------------------------ */
+
+export type CommunityTopic =
+  | 'Гранты'
+  | 'Опыт поступления'
+  | 'Дедлайны'
+  | 'Вопросы по IELTS/Документам';
+
+export type ThreadStatus = 'published' | 'pending' | 'removed';
+
+export interface CommunityThread {
+  id: string;
+  title: string;
+  body: string;
+  topic: CommunityTopic;
+  universityId: string | null;
+  country: string | null;
+  author: string;
+  createdAt: string;
+  upvotes: number;
+  reports: number;
+  pinned: boolean;
+  status: ThreadStatus;
+  replies: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Readiness (еженедельный трекер)                                     */
+/* ------------------------------------------------------------------ */
+
+export interface WeeklyTask {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface ReadinessState {
+  weekKey: string;
+  completed: string[];
+  streak: number;
+  lastCompletedWeek: string | null;
 }

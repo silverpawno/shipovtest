@@ -13,9 +13,18 @@ import {
   ChevronRight,
   GraduationCap,
   Building2,
+  CalendarClock,
+  MessagesSquare,
+  StickyNote,
+  Wallet,
+  Link2,
+  Save,
 } from 'lucide-react';
 import type { University, UniversityCategory } from '@/types';
 import { estimateMatchBreakdown, type MatchInput } from '@/lib/matching';
+import { INTAKES, costBreakdownFor, intakeDate, intakeFor } from '@/lib/costs';
+import { documentsForUniversity } from '@/lib/documentsStore';
+import { formatMoney, formatShortDate } from '@/lib/format';
 
 interface UniversityDetailModalProps {
   university: University;
@@ -23,6 +32,7 @@ interface UniversityDetailModalProps {
   matchScore: number;
   input?: MatchInput;
   onClose: () => void;
+  onDiscuss?: (universityId: string) => void;
 }
 
 const CATEGORY_CONFIG: Record<
@@ -40,13 +50,39 @@ export default function UniversityDetailModal({
   matchScore,
   input,
   onClose,
+  onDiscuss,
 }: UniversityDetailModalProps) {
   const [galleryIndex, setGalleryIndex] = useState(0);
+  const [quickNote, setQuickNote] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const config = CATEGORY_CONFIG[category];
   const breakdown = input ? estimateMatchBreakdown(university, input) : null;
+  const cost = costBreakdownFor(university);
+  const intake = intakeFor(university.id);
+  const scholarshipIntake = INTAKES.find((item) => item.id === 'scholarship') ?? intake;
+  const linkedDocuments = documentsForUniversity(university.id);
+
+  useEffect(() => {
+    try {
+      setQuickNote(window.localStorage.getItem(`vector-uni-note-${university.id}`) ?? '');
+    } catch {
+      setQuickNote('');
+    }
+    setNoteSaved(false);
+  }, [university.id]);
+
+  const saveQuickNote = () => {
+    try {
+      window.localStorage.setItem(`vector-uni-note-${university.id}`, quickNote);
+      setNoteSaved(true);
+      window.setTimeout(() => setNoteSaved(false), 1800);
+    } catch {
+      setNoteSaved(false);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -86,8 +122,7 @@ export default function UniversityDetailModal({
         role="dialog"
         aria-modal="true"
         aria-label={`${university.nameRu} — подробная информация`}
-        className="relative flex h-full w-full flex-col overflow-y-auto border-l border-line bg-bg shadow-float md:w-[560px]"
-        style={{ animation: 'slideIn 0.3s ease-out both' }}
+        className="animate-drawer relative flex h-full w-full flex-col overflow-y-auto border-l border-line bg-bg shadow-float md:w-[560px]"
       >
         {/* Gallery header */}
         <div className="relative h-64 shrink-0 overflow-hidden bg-surface-solid md:h-72">
@@ -215,6 +250,76 @@ export default function UniversityDetailModal({
             </div>
           </div>
 
+          {/* Total cost breakdown: обучение + жизнь + гранты */}
+          <section>
+            <h3 className="flex items-center gap-2 text-[13px] font-medium text-ink">
+              <Wallet size={15} className="text-ink-3" />
+              Стоимость года
+            </h3>
+            <div className="mt-2.5 divide-y divide-line border-y border-line">
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[11.5px] text-ink-2">Обучение</span>
+                <span className="tnum text-[12px] text-ink">{formatMoney(cost.tuition)}</span>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[11.5px] text-ink-2">
+                  Жизнь в городе {university.cityRu} (оценка)
+                </span>
+                <span className="tnum text-[12px] text-ink">{formatMoney(cost.living)}</span>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[11.5px] font-medium text-ink">Итого за год</span>
+                <span className="metric-value tnum text-[15px] font-semibold text-ink">
+                  {formatMoney(cost.total)}
+                </span>
+              </div>
+            </div>
+            <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-relaxed text-ink-3">
+              <Coins size={11} className="mt-0.5 shrink-0" />
+              {cost.scholarshipNote}
+            </p>
+          </section>
+
+          {/* Application timeline + linked Vault documents */}
+          <section>
+            <h3 className="flex items-center gap-2 text-[13px] font-medium text-ink">
+              <CalendarClock size={15} className="text-ink-3" />
+              Таймлайн заявки
+            </h3>
+            <div className="mt-2.5 divide-y divide-line border-y border-line">
+              <div className="py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11.5px] text-ink-2">Подача · {intake.label}</span>
+                  <span className="tnum text-[11px] text-ink">
+                    {formatShortDate(intakeDate(intake))}
+                  </span>
+                </div>
+                {university.deadlineNote && (
+                  <p className="mt-1 text-[9.5px] leading-relaxed text-ink-3">
+                    {university.deadlineNote}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[11.5px] text-ink-2">Стипендии</span>
+                <span className="tnum text-[11px] text-ink">
+                  {formatShortDate(intakeDate(scholarshipIntake))}
+                </span>
+              </div>
+              <div className="py-2.5">
+                <div className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+                  <Link2 size={11} className="text-ink-3" />
+                  Документы из Vault
+                </div>
+                <p className="mt-1 text-[10px] leading-relaxed text-ink-3">
+                  {linkedDocuments.length > 0
+                    ? linkedDocuments.map((document) => document.title).join(' · ')
+                    : 'Пока не привязаны — добавьте эссе или CV во вкладке «Документы».'}
+                </p>
+              </div>
+            </div>
+          </section>
+
           {breakdown && (
             <section>
               <div className="flex items-baseline justify-between gap-3">
@@ -318,6 +423,42 @@ export default function UniversityDetailModal({
               ))}
             </div>
           </section>
+
+          {/* Quick note: подготовка к интервью / подсказки по порталу */}
+          <section>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                <StickyNote size={15} className="text-ink-3" />
+                Быстрая заметка
+              </h3>
+              <button type="button" onClick={saveQuickNote} className="btn-secondary btn-sm">
+                <Save size={12} />
+                {noteSaved ? 'Сохранено' : 'Сохранить'}
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={quickNote}
+              onChange={(event) => setQuickNote(event.target.value)}
+              placeholder="Вопросы к интервью, подсказки по порталу, логин-хинты…"
+              className="field mt-2.5 text-[11px]"
+              aria-label="Быстрая заметка по университету"
+            />
+            <p className="mt-1.5 text-[9px] uppercase tracking-[0.1em] text-ink-3">
+              Хранится локально в браузере
+            </p>
+          </section>
+
+          {onDiscuss && (
+            <button
+              type="button"
+              onClick={() => onDiscuss(university.id)}
+              className="btn-primary w-full"
+            >
+              <MessagesSquare size={14} />
+              Обсудить этот вуз
+            </button>
+          )}
 
           <p className="border-t border-line pt-5 text-[10.5px] leading-relaxed text-ink-3">
             Информация о требованиях и грантах носит справочный характер. Уточняйте

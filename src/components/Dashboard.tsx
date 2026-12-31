@@ -16,21 +16,25 @@ import {
   ChevronRight,
   Circle,
   Clock,
+  Command,
   Compass,
   DollarSign,
   FileText,
+  FolderOpen,
   Home,
   Kanban,
   ListChecks,
   LogOut,
   MapPin,
   MessageSquare,
+  MessagesSquare,
   PenLine,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Share2,
   Shield,
   Sparkles,
   Target,
@@ -42,19 +46,25 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
-  universities as allUniversities,
   studyCountries,
   studyCountriesRu,
   financialOptions,
   countries as originCountries,
   specialties as profileSpecialties,
 } from '../data/universities';
+import { COMMUNITY_SEED } from '../data/communitySeed';
 import {
   estimateUniversityMatch,
   matchUniversities,
   pendingChecklistItems,
+  summarizeTiers,
   type MatchInput,
 } from '../lib/matching';
+import { loadDocuments } from '../lib/documentsStore';
+import { downloadIcs } from '../lib/calendar';
+import { buildApplicantCardData } from '../lib/share';
+import { recordUniversityView, useUniversities } from '../lib/universityStore';
+import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   daysUntil,
   formatApplicationDeadline,
@@ -73,6 +83,7 @@ import {
 } from '../lib/aiTools';
 import type {
   ChecklistItem,
+  CommunityThread,
   SavedUniversity,
   University,
   UniversityCategory,
@@ -81,9 +92,25 @@ import UniversityDetailModal from './UniversityDetailModal';
 import AudioToggle from './AudioToggle';
 import VectorLogo from './VectorLogo';
 import Modal from './ui/Modal';
+import ThemeToggle from './ThemeToggle';
+import WhatIfSimulator from './WhatIfSimulator';
+import WeeklyReadiness from './WeeklyReadiness';
+import DeadlineCalendar from './DeadlineCalendar';
+import DocumentsVault from './DocumentsVault';
+import CommunityThreads from './CommunityThreads';
+import CommandPalette, { type PaletteCommand } from './CommandPalette';
+import ShareProfileCard from './ShareProfileCard';
 
 type AppStage = 'research' | 'essay' | 'submitted' | 'accepted';
-type TabId = 'ai' | 'catalog' | 'pipeline' | 'portfolio' | 'compare' | 'insights';
+type TabId =
+  | 'ai'
+  | 'catalog'
+  | 'pipeline'
+  | 'documents'
+  | 'portfolio'
+  | 'compare'
+  | 'insights'
+  | 'community';
 type AiMode = 'resume' | 'essay';
 
 interface DashboardProps {
@@ -143,9 +170,11 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Compass }> = [
   { id: 'ai', label: 'Обзор', icon: Compass },
   { id: 'catalog', label: 'Каталог', icon: ListChecks },
   { id: 'pipeline', label: 'Трекер', icon: Kanban },
+  { id: 'documents', label: 'Документы', icon: FolderOpen },
   { id: 'portfolio', label: 'Портфолио', icon: Briefcase },
   { id: 'compare', label: 'Сравнение', icon: ArrowLeftRight },
   { id: 'insights', label: 'Аналитика', icon: Sparkles },
+  { id: 'community', label: 'Сообщество', icon: MessagesSquare },
 ];
 
 const SAMPLE_RESUME = `Опыт
@@ -177,11 +206,20 @@ function deadlineTone(days: number | null): string {
 
 export default function Dashboard({ onOpenHome }: DashboardProps) {
   const { user, profile, signOut, refreshProfile } = useAuth();
+  const allUniversities = useUniversities();
 
   const [universities, setUniversities] = useState<SavedUniversity[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
+  const [gpaScale, setGpaScale] = useLocalStorage<4 | 5>('vector-gpa-scale', 4);
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [communityFilter, setCommunityFilter] = useState<string | null>(null);
+  const [communityThreads] = useLocalStorage<CommunityThread[]>(
+    'vector-community-threads',
+    COMMUNITY_SEED
+  );
   const [selectedUni, setSelectedUni] = useState<{
     uni: University;
     category: UniversityCategory;
@@ -287,13 +325,51 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
   const matchInput = useMemo<MatchInput>(
     () => ({
       gpa: profile?.gpa ?? 0,
+      gpaScale,
       ieltsScore: profile?.ielts_score ?? 0,
       specialty: profile?.specialty ?? '',
       desiredCountries: profile?.desired_countries ?? [],
       financialSituation: profile?.financial_situation ?? 'medium',
     }),
-    [profile]
+    [profile, gpaScale]
   );
+
+  // Категория в каталоге уважает выбранный бюджетный фильтр, а не только анкету.
+  const catalogMatchInput = useMemo<MatchInput>(
+    () => ({ ...matchInput, budgetUsd: maxBudget >= 50000 ? undefined : maxBudget }),
+    [matchInput, maxBudget]
+  );
+
+  // Счётчик просмотров для системной аналитики /admin.
+  useEffect(() => {
+    if (selectedUni) recordUniversityView(selectedUni.uni.id);
+  }, [selectedUni]);
+
+  // Переход из лендинга по кнопке «Обсудить этот вуз» в треды сообщества.
+  useEffect(() => {
+    try {
+      const pending = window.localStorage.getItem('vector-open-community');
+      if (pending) {
+        setCommunityFilter(pending);
+        setActiveTab('community');
+        window.localStorage.removeItem('vector-open-community');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Command Palette: Cmd/Ctrl + K.
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsCommandOpen((current) => !current);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
   const catalogSpecialties = useMemo(() => {
     const specs = new Set<string>();
@@ -301,7 +377,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
       university.specialties.forEach((item) => specs.add(item))
     );
     return Array.from(specs);
-  }, []);
+  }, [allUniversities]);
 
   const filteredCatalogUniversities = useMemo(() => {
     const query = searchQuery.toLowerCase();
@@ -316,7 +392,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
       const matchesBudget = university.tuitionUsd <= maxBudget;
       return matchesSearch && matchesCountry && matchesSpecialty && matchesBudget;
     });
-  }, [searchQuery, selectedCountry, selectedSpecialty, maxBudget]);
+  }, [allUniversities, searchQuery, selectedCountry, selectedSpecialty, maxBudget]);
 
   const completedItems = checklist.filter((item) => item.is_completed).length;
   const totalItems = checklist.length;
@@ -346,7 +422,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
       compareIds
         .map((id) => allUniversities.find((university) => university.id === id))
         .filter((university): university is University => Boolean(university)),
-    [compareIds]
+    [allUniversities, compareIds]
   );
 
   const profileStrength = useMemo(() => {
@@ -369,6 +445,29 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
       missing: checks.filter((check) => !check.done).map((check) => check.label),
     };
   }, [profile, portfolio.length, completedItems, totalItems]);
+
+  // Сводка по тирам для Share-карточки: учитывает бюджет и целевые страны.
+  const tierSummary = useMemo(
+    () => summarizeTiers(matchInput, allUniversities),
+    [matchInput, allUniversities]
+  );
+
+  const shareData = useMemo(
+    () =>
+      buildApplicantCardData({
+        fullName: profile?.full_name,
+        countries: (profile?.desired_countries ?? []).map(
+          (item) => studyCountriesRu[item] || item
+        ),
+        averageChance: universities.length > 0 ? averageMatch : tierSummary.average,
+        strength: profileStrength.percent,
+        tiers: tierSummary.tiers,
+        totalUniversities: universities.length || tierSummary.total,
+        gpa: `${formatGpa(profile?.gpa)} / ${gpaScale}.0`,
+        ielts: formatIelts(profile?.ielts_score),
+      }),
+    [profile, universities.length, averageMatch, tierSummary, profileStrength.percent, gpaScale]
+  );
 
   const nearestTasks = useMemo(
     () =>
@@ -653,6 +752,10 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
     setRegenerating(false);
   };
 
+  // Стабильная ссылка на актуальную функцию подбора для командной палитры.
+  const regenerateRef = useRef(regenerateMatches);
+  regenerateRef.current = regenerateMatches;
+
   const openAiWorkspace = (mode: AiMode) => {
     setAiMode(mode);
     setIsAiOpen(true);
@@ -702,6 +805,112 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
     activeNoteUniversity?.university_name ||
     'Университет';
 
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const items: PaletteCommand[] = [];
+
+    TABS.forEach((tab) => {
+      items.push({
+        id: `tab-${tab.id}`,
+        label: `Открыть: ${tab.label}`,
+        hint: 'раздел кабинета',
+        group: 'Разделы',
+        action: () => setActiveTab(tab.id),
+      });
+    });
+
+    items.push(
+      {
+        id: 'action-share',
+        label: 'Поделиться профилем',
+        hint: 'Applicant Card',
+        group: 'Быстрые действия',
+        action: () => setIsShareOpen(true),
+      },
+      {
+        id: 'action-project',
+        label: 'Добавить проект',
+        hint: 'портфолио',
+        group: 'Быстрые действия',
+        action: () => setIsPortfolioModalOpen(true),
+      },
+      {
+        id: 'action-calendar',
+        label: 'Экспорт календаря',
+        hint: '.ics со всеми дедлайнами',
+        group: 'Быстрые действия',
+        action: () => downloadIcs(allUniversities),
+      },
+      {
+        id: 'action-regenerate',
+        label: 'Пересчитать подбор',
+        hint: 'обновить шансы',
+        group: 'Быстрые действия',
+        action: () => {
+          void regenerateRef.current();
+        },
+      },
+      {
+        id: 'action-resume',
+        label: 'Аудит резюме',
+        hint: 'AI-инструмент',
+        group: 'Быстрые действия',
+        action: () => openAiWorkspace('resume'),
+      },
+      {
+        id: 'action-essay',
+        label: 'Каркас эссе',
+        hint: 'AI-инструмент',
+        group: 'Быстрые действия',
+        action: () => openAiWorkspace('essay'),
+      }
+    );
+
+    allUniversities.forEach((university) => {
+      items.push({
+        id: `uni-${university.id}`,
+        label: university.nameRu,
+        hint: `${university.countryRu} · #${university.qsRank} QS`,
+        group: 'Университеты',
+        keywords: `${university.name} ${university.city}`,
+        action: () => {
+          const match = estimateUniversityMatch(university, matchInput);
+          setSelectedUni({
+            uni: university,
+            category: match.category,
+            matchScore: match.matchScore,
+          });
+        },
+      });
+    });
+
+    loadDocuments().forEach((document) => {
+      items.push({
+        id: `doc-${document.id}`,
+        label: document.title,
+        hint: 'документ · Application Vault',
+        group: 'Документы',
+        action: () => setActiveTab('documents'),
+      });
+    });
+
+    communityThreads
+      .filter((thread) => thread.status !== 'removed')
+      .forEach((thread) => {
+        items.push({
+          id: `thread-${thread.id}`,
+          label: thread.title,
+          hint: thread.topic,
+          group: 'Сообщество',
+          action: () => {
+            setCommunityFilter(thread.universityId ?? null);
+            setActiveTab('community');
+          },
+        });
+      });
+
+    return items;
+  }, [allUniversities, matchInput, communityThreads]);
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg">
@@ -717,9 +926,11 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
     ai: universities.length,
     catalog: allUniversities.length,
     pipeline: universities.length,
+    documents: loadDocuments().length,
     portfolio: portfolio.length,
     compare: compareIds.length,
     insights: null,
+    community: communityThreads.filter((thread) => thread.status !== 'removed').length,
   };
 
   const todayLabel = new Date().toLocaleDateString('ru-RU', {
@@ -748,6 +959,16 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
                 <span className="hidden sm:inline">Главная</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              className="btn-icon"
+              title="Командная палитра (Ctrl/Cmd + K)"
+              aria-label="Открыть командную палитру"
+            >
+              <Command size={15} />
+            </button>
+            <ThemeToggle />
             <AudioToggle />
 
             <button
@@ -802,15 +1023,25 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
           </div>
 
           {activeTab === 'ai' && (
-            <button
-              type="button"
-              onClick={regenerateMatches}
-              disabled={regenerating}
-              className="btn-secondary btn-sm self-start sm:self-auto"
-            >
-              <RefreshCw size={13} className={regenerating ? 'animate-spin' : ''} />
-              {regenerating ? 'Пересчитываем…' : 'Пересчитать подбор'}
-            </button>
+            <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setIsShareOpen(true)}
+                className="btn-secondary btn-sm"
+              >
+                <Share2 size={13} />
+                Поделиться профилем
+              </button>
+              <button
+                type="button"
+                onClick={regenerateMatches}
+                disabled={regenerating}
+                className="btn-secondary btn-sm"
+              >
+                <RefreshCw size={13} className={regenerating ? 'animate-spin' : ''} />
+                {regenerating ? 'Пересчитываем…' : 'Пересчитать подбор'}
+              </button>
+            </div>
           )}
         </div>
 
@@ -819,7 +1050,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <dl className="grid flex-1 grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
               {[
-                { label: 'GPA', value: formatGpa(profile?.gpa) },
+                { label: 'GPA', value: `${formatGpa(profile?.gpa)} / ${gpaScale}.0` },
                 { label: 'IELTS', value: formatIelts(profile?.ielts_score) },
                 { label: 'Бюджет', value: formatBudget(profile?.financial_situation) },
                 { label: 'Направление', value: profile?.specialty || '—' },
@@ -876,7 +1107,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
 
         {/* Overview hub + AI matching */}
         {activeTab === 'ai' && (
-          <div className="mt-7 space-y-8">
+          <div className="tab-panel mt-7 space-y-8">
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {[
@@ -886,9 +1117,9 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
                     note: 'по вашему подбору',
                   },
                   {
-                    label: 'Шаги подготовки',
-                    value: `${completedItems}/${totalItems}`,
-                    note: totalItems > 0 ? `${checklistProgress}% готовности` : 'нет шагов',
+                    label: 'Готовность',
+                    value: `${checklistProgress}%`,
+                    note: totalItems > 0 ? `${completedItems}/${totalItems} шагов` : 'нет шагов',
                   },
                   {
                     label: 'Ближайший дедлайн',
@@ -1051,63 +1282,24 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
                   </div>
                 </section>
 
-                <section className="glass-panel p-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-[10px] font-medium uppercase tracking-[0.18em] text-ink">
-                      Ближайший фокус
-                    </h2>
-                    <span className="text-[9px] uppercase tracking-[0.14em] text-ink-3">
-                      {todayLabel}
-                    </span>
-                  </div>
-
-                  {nextDeadline ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('pipeline')}
-                      className="mt-3 flex w-full items-start justify-between gap-3 border border-line p-3 text-left transition-colors hover:border-line-strong"
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-[11.5px] leading-snug text-ink">
-                          {nextDeadline.title}
-                        </span>
-                        <span className="mt-1 block text-[9.5px] uppercase tracking-[0.12em] text-ink-3">
-                          {nextDeadline.deadline
-                            ? formatShortDate(new Date(nextDeadline.deadline))
-                            : 'без даты'}
-                        </span>
-                      </span>
-                      <span className="tnum shrink-0 text-[11px] text-ink-2">
-                        {Math.max(0, daysUntil(nextDeadline.deadline) ?? 0)} дн.
-                      </span>
-                    </button>
-                  ) : (
-                    <p className="mt-3 border border-line p-3 text-[11px] leading-relaxed text-ink-3">
-                      Активных дедлайнов нет. Пересчитайте подбор, чтобы обновить шаги.
-                    </p>
-                  )}
-
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div className="border border-line px-3 py-2.5">
-                      <p className="metric-value text-[18px] font-semibold leading-none text-ink">
-                        {universities.length}
-                      </p>
-                      <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-ink-3">
-                        программ в подборе
-                      </p>
-                    </div>
-                    <div className="border border-line px-3 py-2.5">
-                      <p className="metric-value text-[18px] font-semibold leading-none text-ink">
-                        {profileStrength.done}/{profileStrength.total}
-                      </p>
-                      <p className="mt-1 text-[9px] uppercase tracking-[0.12em] text-ink-3">
-                        пунктов профиля
-                      </p>
-                    </div>
-                  </div>
-                </section>
+                <WeeklyReadiness baseStrength={profileStrength.percent} />
               </div>
             </div>
+
+            <WhatIfSimulator
+              baseInput={matchInput}
+              universities={allUniversities}
+              onOpenUniversity={(universityId) => {
+                const university = allUniversities.find((item) => item.id === universityId);
+                if (!university) return;
+                const match = estimateUniversityMatch(university, matchInput);
+                setSelectedUni({
+                  uni: university,
+                  category: match.category,
+                  matchScore: match.matchScore,
+                });
+              }}
+            />
 
             <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-5">
@@ -1229,7 +1421,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
                             )}
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                             <button
                               type="button"
                               onClick={() => openNoteModal(item.university_id)}
@@ -1485,14 +1677,14 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
                 {filteredCatalogUniversities.map((university) => {
-                  const match = estimateUniversityMatch(university, matchInput);
+                  const match = estimateUniversityMatch(university, catalogMatchInput);
                   const meta = CATEGORY_META[match.category];
                   const Icon = meta.icon;
 
                   return (
                     <article
                       key={university.id}
-                      className="panel panel-hover flex flex-col overflow-hidden"
+                      className="panel panel-hover group flex flex-col overflow-hidden"
                     >
                       <button
                         type="button"
@@ -1550,7 +1742,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                           <button
                             type="button"
                             onClick={() => toggleCompare(university.id)}
@@ -1592,13 +1784,35 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
 
         {/* Pipeline */}
         {activeTab === 'pipeline' && (
-          <div className="mt-7 space-y-5">
+          <div className="tab-panel mt-7 space-y-5">
             <div>
               <h2 className="text-[14px] font-medium text-ink">Трекер заявок</h2>
               <p className="mt-1 text-[11.5px] text-ink-3">
                 Откройте карточку университета, чтобы сменить этап или добавить заметку.
               </p>
             </div>
+
+            <DeadlineCalendar
+              universities={
+                universities.length > 0
+                  ? universities
+                      .map((item) =>
+                        allUniversities.find((university) => university.id === item.university_id)
+                      )
+                      .filter((university): university is University => Boolean(university))
+                  : allUniversities
+              }
+              onOpenUniversity={(universityId) => {
+                const university = allUniversities.find((item) => item.id === universityId);
+                if (!university) return;
+                const match = estimateUniversityMatch(university, matchInput);
+                setSelectedUni({
+                  uni: university,
+                  category: match.category,
+                  matchScore: match.matchScore,
+                });
+              }}
+            />
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {STAGES.map((stage) => {
@@ -1664,9 +1878,20 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
           </div>
         )}
 
+        {/* Documents */}
+        {activeTab === 'documents' && (
+          <div className="tab-panel">
+            <DocumentsVault
+              universities={allUniversities}
+              onOpenResume={() => openAiWorkspace('resume')}
+              onOpenEssay={() => openAiWorkspace('essay')}
+            />
+          </div>
+        )}
+
         {/* Portfolio */}
         {activeTab === 'portfolio' && (
-          <div className="mt-7 space-y-5">
+          <div className="tab-panel mt-7 space-y-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <h2 className="text-[14px] font-medium text-ink">Портфолио</h2>
@@ -1735,7 +1960,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
 
         {/* Compare */}
         {activeTab === 'compare' && (
-          <div className="mt-7 space-y-5">
+          <div className="tab-panel mt-7 space-y-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <h2 className="text-[14px] font-medium text-ink">Сравнение университетов</h2>
@@ -1949,7 +2174,7 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
 
         {/* Insights */}
         {activeTab === 'insights' && (
-          <div className="mt-7 space-y-4">
+          <div className="tab-panel mt-7 space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[
                 { label: 'Средний шанс', value: `${averageMatch}%`, note: 'по подбору' },
@@ -2080,6 +2305,17 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
             </section>
           </div>
         )}
+
+        {/* Community */}
+        {activeTab === 'community' && (
+          <div className="tab-panel">
+            <CommunityThreads
+              universities={allUniversities}
+              initialUniversityId={communityFilter}
+              onClearFilter={() => setCommunityFilter(null)}
+            />
+          </div>
+        )}
       </main>
 
       {/* Profile modal */}
@@ -2158,22 +2394,47 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="profile-gpa" className="label">
-                GPA
-              </label>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label htmlFor="profile-gpa" className="label mb-0">
+                  GPA
+                </label>
+                <div
+                  role="group"
+                  aria-label="Шкала GPA"
+                  className="inline-flex border border-line"
+                >
+                  {([4, 5] as const).map((scale) => (
+                    <button
+                      key={scale}
+                      type="button"
+                      onClick={() => setGpaScale(scale)}
+                      aria-pressed={gpaScale === scale}
+                      className={`px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition-colors ${
+                        gpaScale === scale
+                          ? 'bg-ink text-bg'
+                          : 'text-ink-3 hover:text-ink-2'
+                      }`}
+                    >
+                      {scale}.0
+                    </button>
+                  ))}
+                </div>
+              </div>
               <input
                 id="profile-gpa"
                 type="number"
                 step="0.01"
                 min="0"
-                max="5"
+                max={gpaScale}
                 inputMode="decimal"
                 value={gpa}
                 onChange={(event) => setGpa(event.target.value)}
                 className="field tnum"
-                placeholder="4.20"
+                placeholder={gpaScale === 5 ? '4.60' : '3.80'}
               />
-              <p className="mt-1.5 text-[10px] text-ink-3">Формат: 4.20</p>
+              <p className="mt-1.5 text-[10px] text-ink-3">
+                Шкала {gpaScale}.0 · для расчёта приводится к 4.0
+              </p>
             </div>
             <div>
               <label htmlFor="profile-ielts" className="label">
@@ -2644,8 +2905,25 @@ export default function Dashboard({ onOpenHome }: DashboardProps) {
           matchScore={selectedUni.matchScore}
           input={matchInput}
           onClose={() => setSelectedUni(null)}
+          onDiscuss={(universityId) => {
+            setSelectedUni(null);
+            setCommunityFilter(universityId);
+            setActiveTab('community');
+          }}
         />
       )}
+
+      <CommandPalette
+        open={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        commands={paletteCommands}
+      />
+
+      <ShareProfileCard
+        open={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
+        data={shareData}
+      />
     </div>
   );
 }

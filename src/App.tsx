@@ -5,6 +5,7 @@ import VectorLogo from './components/VectorLogo';
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const Questionnaire = lazy(() => import('./components/Questionnaire'));
 const Dashboard = lazy(() => import('./components/Dashboard'));
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 function PageFallback() {
   return (
@@ -21,9 +22,21 @@ export default function App() {
   const { user, profile, loading } = useAuth();
   const [authedView, setAuthedView] = useState<'workspace' | 'home'>('workspace');
 
+  // Скрытый служебный маршрут: не фигурирует в пользовательской навигации.
+  const isAdminRoute =
+    typeof window !== 'undefined' && /^\/admin\/?$/.test(window.location.pathname);
+
   useEffect(() => {
     if (user) setAuthedView('workspace');
   }, [user]);
+
+  if (isAdminRoute) {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <AdminPanel />
+      </Suspense>
+    );
+  }
 
   if (loading) {
     return (

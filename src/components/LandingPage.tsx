@@ -3,9 +3,13 @@ import { ArrowUpRight, FileText, PenLine } from 'lucide-react';
 import { GLOBE_REGIONS, type GlobeRegion } from '../lib/regions';
 import AuthModal from './AuthModal';
 import AudioToggle from './AudioToggle';
+import ThemeToggle from './ThemeToggle';
 import VectorLogo from './VectorLogo';
 import CoverageMap from './CoverageMap';
-import { universities } from '../data/universities';
+import UniversityDetailModal from './UniversityDetailModal';
+import PublicApplicantCard from './PublicApplicantCard';
+import { decodeApplicantLink } from '../lib/share';
+import { useUniversities } from '../lib/universityStore';
 import { formatMoney } from '../lib/format';
 import { estimateUniversityMatch, type MatchInput } from '../lib/matching';
 import type { UniversityCategory } from '../types';
@@ -101,6 +105,18 @@ export default function LandingPage({
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [activeRegion, setActiveRegion] = useState<GlobeRegion | null>(null);
   const [hoverRegion, setHoverRegion] = useState<GlobeRegion | null>(null);
+  const [selectedUniversityId, setSelectedUniversityId] = useState<string | null>(null);
+  const [sharedCard, setSharedCard] = useState(() =>
+    typeof window === 'undefined' ? null : decodeApplicantLink(window.location.search)
+  );
+
+  const universities = useUniversities();
+  const selectedUniversity = selectedUniversityId
+    ? universities.find((university) => university.id === selectedUniversityId) ?? null
+    : null;
+  const selectedMatch = selectedUniversity
+    ? estimateUniversityMatch(selectedUniversity, SAMPLE_PROFILE)
+    : null;
 
   const openAuth = (mode: 'signin' | 'signup') => {
     setAuthMode(mode);
@@ -116,12 +132,12 @@ export default function LandingPage({
         ).length,
         grant: REGION_GRANT[region.id],
       })),
-    []
+    [universities]
   );
 
   const countryCount = useMemo(
     () => new Set(universities.map((university) => university.country)).size,
-    []
+    [universities]
   );
 
   const previewUniversities = useMemo(
@@ -135,7 +151,7 @@ export default function LandingPage({
           tier: { ...TIER_BADGES[match.category], score: match.matchScore },
         };
       }).filter((item): item is NonNullable<typeof item> => Boolean(item)),
-    []
+    [universities]
   );
 
   const displayRegion = hoverRegion ?? activeRegion;
@@ -170,6 +186,7 @@ export default function LandingPage({
           </nav>
 
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <AudioToggle />
             {isAuthenticated ? (
               <button
@@ -278,6 +295,7 @@ export default function LandingPage({
                   <Globe3D
                     activeRegion={activeRegion}
                     onRegionSelect={selectRegion}
+                    onUniversitySelect={setSelectedUniversityId}
                     className="absolute inset-0 h-full w-full"
                   />
                 </Suspense>
@@ -850,6 +868,48 @@ export default function LandingPage({
         onClose={() => setAuthOpen(false)}
         initialMode={authMode}
       />
+
+      {sharedCard && (
+        <PublicApplicantCard
+          data={sharedCard}
+          onStart={() => {
+            if (isAuthenticated && onOpenWorkspace) {
+              onOpenWorkspace();
+              return;
+            }
+            openAuth('signup');
+          }}
+          onClose={() => {
+            setSharedCard(null);
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      )}
+
+      {selectedUniversity && selectedMatch && (
+        <UniversityDetailModal
+          university={selectedUniversity}
+          category={selectedMatch.category}
+          matchScore={selectedMatch.matchScore}
+          input={SAMPLE_PROFILE}
+          onClose={() => setSelectedUniversityId(null)}
+          onDiscuss={(universityId) => {
+            try {
+              window.localStorage.setItem('vector-open-community', universityId);
+            } catch {
+              // ignore
+            }
+            setSelectedUniversityId(null);
+            if (isAuthenticated && onOpenWorkspace) {
+              onOpenWorkspace();
+              return;
+            }
+            openAuth('signup');
+          }}
+        />
+      )}
     </div>
   );
 }

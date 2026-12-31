@@ -7,6 +7,13 @@ export interface MatchInput {
   specialty: string;
   desiredCountries: string[];
   financialSituation: string;
+  /**
+   * Явный годовой бюджет в USD. Если задан — имеет приоритет над
+   * финансовой категорией и используется в What-If симуляторе.
+   */
+  budgetUsd?: number;
+  /** Шкала GPA в профиле: 4.0 (по умолчанию) или 5.0. */
+  gpaScale?: 4 | 5;
 }
 
 export interface MatchFactor {
@@ -29,6 +36,28 @@ const financialCap: Record<string, number> = {
   high: 100000,
 };
 
+/** Бюджетный потолок: явная сумма важнее категории из анкеты. */
+export function budgetCapFor(input: MatchInput): number {
+  if (
+    typeof input.budgetUsd === 'number' &&
+    Number.isFinite(input.budgetUsd) &&
+    input.budgetUsd >= 0
+  ) {
+    return input.budgetUsd;
+  }
+  return financialCap[input.financialSituation] ?? 100000;
+}
+
+/**
+ * Приведение GPA к 4.0-шкале. Профиль может быть заполнен в 5.0-шкале —
+ * без нормализации шансы на западе завышались бы.
+ */
+export function normalizeGpa(gpa: number, scale: 4 | 5 = 4): number {
+  if (!Number.isFinite(gpa) || gpa <= 0) return 0;
+  const normalized = scale === 5 ? gpa * 0.8 : gpa;
+  return Math.min(4.5, Math.round(normalized * 100) / 100);
+}
+
 export function categoryFromScore(matchScore: number): UniversityCategory {
   if (matchScore >= 75) return 'Safety';
   if (matchScore >= 55) return 'Target';
@@ -47,9 +76,10 @@ export function estimateMatchBreakdown(
   university: University,
   input: MatchInput
 ): MatchBreakdown {
-  const cap = financialCap[input.financialSituation] ?? 100000;
+  const cap = budgetCapFor(input);
 
-  const gpaRatio = university.minGpa > 0 ? Math.min(input.gpa / university.minGpa, 1) : 1;
+  const effectiveGpa = normalizeGpa(input.gpa, input.gpaScale ?? 4);
+  const gpaRatio = university.minGpa > 0 ? Math.min(effectiveGpa / university.minGpa, 1) : 1;
   const gpaPoints = gpaRatio * 40;
 
   const ieltsRatio =
@@ -57,15 +87,20 @@ export function estimateMatchBreakdown(
   const ieltsPoints = ieltsRatio * 30;
 
   const specialty = input.specialty.toLowerCase();
-  const specialtyMatch = university.specialtiesRu.some(
-    (item) =>
-      item.toLowerCase().includes(specialty) || specialty.includes(item.toLowerCase())
-  );
+  const specialtyMatch =
+    specialty.length > 0 &&
+    university.specialtiesRu.some(
+      (item) =>
+        item.toLowerCase().includes(specialty) || specialty.includes(item.toLowerCase())
+    );
 
-  const financialFit =
-    university.tuitionUsd <= cap
-      ? 15
-      : Math.max(0, 15 - (university.tuitionUsd - cap) / 5000);
+  // Стоимость выше потолка — это не «немного хуже», а другой сценарий:
+  // такая программа не может считаться «Запасом» при ограниченном бюджете.
+  const overBudget = university.tuitionUsd > cap;
+  const budgetRatio = cap > 0 ? university.tuitionUsd / cap : Number.POSITIVE_INFINITY;
+  const financialFit = overBudget
+    ? Math.max(0, 15 - (university.tuitionUsd - cap) / 2500)
+    : 15;
 
   const factors: MatchFactor[] = [
     {
@@ -73,7 +108,7 @@ export function estimateMatchBreakdown(
       label: 'GPA',
       points: round1(gpaPoints),
       max: 40,
-      detail: `ваш ${input.gpa.toFixed(2)} · нужно ${university.minGpa.toFixed(2)}`,
+      detail: `ваш ${input.gpa.toFixed(2)} (${input.gpaScale ?? 4}.0) → ${effectiveGpa.toFixed(2)} / 4.0 · нужно ${university.minGpa.toFixed(2)}`,
     },
     {
       key: 'ielts',
@@ -94,13 +129,20 @@ export function estimateMatchBreakdown(
       label: 'Бюджет',
       points: round1(financialFit),
       max: 15,
-      detail: `${university.tuitionUsd.toLocaleString('en-US')}$ / год при лимите ${cap.toLocaleString('en-US')}$`,
+      detail: overBudget
+        ? `дороже лимита на $${(university.tuitionUsd - cap).toLocaleString('en-US')} · категория ограничена`
+        : `$${university.tuitionUsd.toLocaleString('en-US')} / год при лимите $${cap.toLocaleString('en-US')}`,
     },
   ];
+
+  // Жёсткий потолок по доступности: «Запас» невозможен, если обучение
+  // существенно дороже выбранного бюджета.
+  const scoreCeiling = budgetRatio > 1.5 ? 52 : budgetRatio > 1 ? 72 : 100;
 
   const matchScore = Math.round(
     Math.min(
       factors.reduce((sum, factor) => sum + factor.points, 0),
+      scoreCeiling,
       100
     )
   );
@@ -130,6 +172,36 @@ export function matchUniversities(input: MatchInput): UniversityMatch[] {
     .sort((a, b) => b.matchScore - a.matchScore);
 
   return scored.slice(0, 12);
+}
+
+/**
+ * Считает распределение по тирам для What-If симулятора и Share-карточки.
+ * Учитывает и страны, и бюджет — без «слепого» смешивания дешёвых и дорогих
+ * программ в одной категории.
+ */
+export function summarizeTiers(
+  input: MatchInput,
+  source: University[] = universities
+): { tiers: Record<UniversityCategory, number>; average: number; total: number } {
+  const scoped = source.filter(
+    (university) =>
+      input.desiredCountries.length === 0 || input.desiredCountries.includes(university.country)
+  );
+
+  const tiers: Record<UniversityCategory, number> = { Safety: 0, Target: 0, Reach: 0 };
+  let sum = 0;
+
+  scoped.forEach((university) => {
+    const { matchScore, category } = estimateUniversityMatch(university, input);
+    tiers[category] += 1;
+    sum += matchScore;
+  });
+
+  return {
+    tiers,
+    average: scoped.length > 0 ? Math.round(sum / scoped.length) : 0,
+    total: scoped.length,
+  };
 }
 
 /**

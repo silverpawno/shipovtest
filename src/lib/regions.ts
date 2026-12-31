@@ -35,3 +35,17 @@ export const GLOBE_REGIONS: GlobeRegionConfig[] = [
     focus: 'США и Канада · need-based помощь',
   },
 ];
+
+/** Страны, которые относятся к каждому региону глобуса. */
+export const REGION_COUNTRIES: Record<GlobeRegion, string[]> = {
+  europe: ['UK', 'Germany', 'Netherlands', 'Hungary', 'Poland', 'Italy', 'France', 'Sweden'],
+  asia: ['South Korea', 'Japan', 'China', 'Malaysia', 'Singapore'],
+  'north-america': ['USA', 'Canada'],
+};
+
+export function regionForCountry(country: string): GlobeRegion | null {
+  const entry = (Object.keys(REGION_COUNTRIES) as GlobeRegion[]).find((region) =>
+    REGION_COUNTRIES[region].includes(country)
+  );
+  return entry ?? null;
+}

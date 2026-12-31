@@ -15,9 +15,13 @@ import earthAlbedo from '../assets/earth-albedo.jpg';
 import { createCityLightsTexture } from '../lib/cityLights';
 import {
   GLOBE_REGIONS,
+  REGION_COUNTRIES,
   type GlobeRegion,
   type GlobeRegionConfig,
 } from '../lib/regions';
+import { universities } from '../data/universities';
+import type { University } from '../types';
+import { useTheme } from '../context/ThemeContext';
 
 // Фиксированная оптика: сфера всегда целиком в кадре, зум запрещён.
 const GLOBE_RADIUS = 1.6;
@@ -192,16 +196,102 @@ function RegionMarker({
   );
 }
 
+/**
+ * Узел университета на глобусе: светящаяся точка + минималистичный
+ * crosshair-label с городом, QS-рейтингом и стоимостью обучения.
+ */
+function UniversityNode({
+  university,
+  active,
+  colorMode,
+  onSelect,
+}: {
+  university: University;
+  active: boolean;
+  colorMode: boolean;
+  onSelect: (universityId: string) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const position = useMemo(
+    () => toPosition(university.lat, university.lng, 1.618),
+    [university.lat, university.lng]
+  );
+  const highlighted = hovered || active;
+  const tuitionK = Math.round(university.tuitionUsd / 1000);
+
+  return (
+    <group position={position}>
+      <mesh
+        onPointerOver={(event) => {
+          event.stopPropagation();
+          setHovered(true);
+          document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={() => {
+          setHovered(false);
+          document.body.style.cursor = '';
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelect(university.id);
+        }}
+      >
+        <sphereGeometry args={[0.04, 8, 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
+      <mesh>
+        <sphereGeometry args={[highlighted ? 0.017 : 0.009, 12, 12]} />
+        <meshBasicMaterial
+          color={
+            highlighted
+              ? colorMode
+                ? '#FFD9A0'
+                : '#F5F5F0'
+              : colorMode
+                ? '#C9A46A'
+                : '#7A7A82'
+          }
+          transparent
+          opacity={active ? 1 : 0.5}
+        />
+      </mesh>
+
+      {hovered && (
+        <Html position={[0, 0.06, 0]} center distanceFactor={4.6} zIndexRange={[40, 0]}>
+          <div className="pointer-events-none relative select-none whitespace-nowrap">
+            <span
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2 h-px w-7 -translate-x-1/2 -translate-y-1/2 bg-ink/35"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2 h-7 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/35"
+            />
+            <div className="crosshair-label border border-line-strong bg-[#0a0a0c] px-2.5 py-1 text-[8.5px] font-medium uppercase tracking-[0.14em] text-ink">
+              {university.city.toUpperCase()} · #{university.qsRank} QS · ${tuitionK}k/yr
+            </div>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
 function GlobeMesh({
   activeRegion,
   onRegionSelect,
+  onUniversitySelect,
   paused,
   animate,
+  colorMode,
 }: {
   activeRegion?: GlobeRegion | null;
   onRegionSelect?: (region: GlobeRegion) => void;
+  onUniversitySelect?: (universityId: string) => void;
   paused: boolean;
   animate: boolean;
+  colorMode: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const surfaceMap = useTexture(earthAlbedo);
@@ -251,12 +341,12 @@ function GlobeMesh({
         <sphereGeometry args={[GLOBE_RADIUS, 64, 64]} />
         <meshStandardMaterial
           map={surfaceMap}
-          color="#8f8f8b"
+          color={colorMode ? '#a9b6c9' : '#8f8f8b'}
           roughness={0.98}
           metalness={0.02}
-          emissive="#ffe7c2"
+          emissive={colorMode ? '#ffcf8a' : '#ffe7c2'}
           emissiveMap={lightsMap}
-          emissiveIntensity={1.35}
+          emissiveIntensity={colorMode ? 1.95 : 1.35}
         />
       </mesh>
 
@@ -288,6 +378,19 @@ function GlobeMesh({
           `}
         />
       </mesh>
+
+      {/* Узлы университетов: при выбранном регионе подсвечиваются его вузы */}
+      {universities.map((university) => (
+        <UniversityNode
+          key={university.id}
+          university={university}
+          active={
+            !activeRegion || REGION_COUNTRIES[activeRegion].includes(university.country)
+          }
+          colorMode={colorMode}
+          onSelect={(id) => onUniversitySelect?.(id)}
+        />
+      ))}
 
       {GLOBE_REGIONS.map((region) => (
         <RegionMarker
@@ -351,6 +454,7 @@ function GlobeFallback({ onRegionSelect }: { onRegionSelect?: (region: GlobeRegi
 interface Globe3DProps {
   activeRegion?: GlobeRegion | null;
   onRegionSelect?: (region: GlobeRegion) => void;
+  onUniversitySelect?: (universityId: string) => void;
   className?: string;
   paused?: boolean;
 }
@@ -358,9 +462,11 @@ interface Globe3DProps {
 export default function Globe3D({
   activeRegion = null,
   onRegionSelect,
+  onUniversitySelect,
   className = '',
   paused = false,
 }: Globe3DProps) {
+  const { mode } = useTheme();
   const { ref, inView } = useInView<HTMLDivElement>();
   const [webglOk] = useState(supportsWebGL);
   const [animate, setAnimate] = useState(true);
@@ -423,8 +529,10 @@ export default function Globe3D({
                 <GlobeMesh
                   activeRegion={activeRegion}
                   onRegionSelect={onRegionSelect}
+                  onUniversitySelect={onUniversitySelect}
                   paused={!active}
                   animate={animate}
+                  colorMode={mode === 'color'}
                 />
               </Suspense>
 

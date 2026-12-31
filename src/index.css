@@ -65,6 +65,52 @@
     --shadow-float: 0 24px 80px -40px rgba(0, 0, 0, 0.9);
   }
 
+  /*
+   * EDITORIAL COLOR — второй визуальный слой.
+   * Тот же каркас, та же сетка, та же типографика. Меняются только поверхности
+   * (глубокий midnight-slate) и семантические акценты, которые включаются
+   * исключительно там, где цвет означает статус: Запас / Цель / Мечта.
+   * Никаких неоновых градиентов и киберпанк-фиолетового.
+   */
+  :root[data-theme='color'] {
+    --bg: #0b0f19;
+    --bg-deep: #070a11;
+    --surface: #101623;
+    --surface-solid: #131a29;
+    --surface-raised: #182132;
+    --surface-hover: #1d2738;
+
+    --line: rgba(245, 245, 240, 0.12);
+    --line-strong: rgba(245, 245, 240, 0.28);
+
+    --text: #f5f5f0;
+    --text-2: #c3c8d4;
+    --text-3: #7c8598;
+    --text-rgb: 245 245 240;
+    --text-2-rgb: 195 200 212;
+    --text-3-rgb: 124 133 152;
+
+    /* базовый акцент остаётся алебастровым: цвет — только для смысла */
+    --accent: #f5f5f0;
+    --accent-rgb: 245 245 240;
+    --accent-fill: #f5f5f0;
+    --accent-ink: #0b0f19;
+    --accent-soft: rgba(245, 245, 240, 0.08);
+
+    /* семантика: изумруд / янтарь / электрик */
+    --safety: #10b981;
+    --safety-rgb: 16 185 129;
+    --safety-soft: rgba(16, 185, 129, 0.14);
+    --target: #f59e0b;
+    --target-rgb: 245 158 11;
+    --target-soft: rgba(245, 158, 11, 0.12);
+    --reach: #3b82f6;
+    --reach-rgb: 59 130 246;
+    --reach-soft: rgba(59, 130, 246, 0.1);
+    --danger: #e08a8a;
+    --danger-rgb: 224 138 138;
+  }
+
   html {
     color-scheme: dark;
     scroll-behavior: smooth;
@@ -315,6 +361,22 @@
     border-color: var(--line);
   }
 
+  /* В COLOR-режиме бейджи получают семантическую рамку и читаемый цвет. */
+  :root[data-theme='color'] .badge-safety {
+    color: var(--safety);
+    border-color: rgba(16, 185, 129, 0.42);
+  }
+
+  :root[data-theme='color'] .badge-target {
+    color: var(--target);
+    border-color: rgba(245, 158, 11, 0.4);
+  }
+
+  :root[data-theme='color'] .badge-reach {
+    color: var(--reach);
+    border-color: rgba(59, 130, 246, 0.38);
+  }
+
   .icon-tile {
     @apply flex h-9 w-9 shrink-0 items-center justify-center border border-line text-ink-2;
     border-radius: 0;
@@ -406,6 +468,12 @@
 
   .mono-globe {
     filter: saturate(0.22) contrast(1.18) brightness(1.14);
+    transition: filter 420ms ease;
+  }
+
+  /* COLOR-режим: ночные огни городов остаются тёплыми и насыщенными. */
+  :root[data-theme='color'] .mono-globe {
+    filter: saturate(1.06) contrast(1.03) brightness(1.06);
   }
 
   .hairline-top {
@@ -418,10 +486,62 @@
     background: rgba(18, 18, 22, 0.56);
     backdrop-filter: blur(16px) saturate(0.9);
     -webkit-backdrop-filter: blur(16px) saturate(0.9);
+    transition: background-color 320ms ease, border-color 320ms ease;
   }
 
   .glass-panel:hover {
     border-color: var(--line-strong);
+  }
+
+  :root[data-theme='color'] .glass-panel {
+    background: rgba(16, 22, 35, 0.62);
+  }
+
+  /* Мягкие переходы между вкладками (не меняют сетку и отступы). */
+  .tab-panel {
+    animation: tabRise 320ms cubic-bezier(0.22, 0.7, 0.25, 1) both;
+  }
+
+  .crosshair-label {
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  }
+
+  .range-editorial {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 2px;
+    background: var(--line);
+    outline: none;
+  }
+
+  .range-editorial::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 14px;
+    width: 14px;
+    background: var(--text);
+    border: 1px solid var(--bg);
+    cursor: pointer;
+    transition: transform 140ms ease;
+  }
+
+  .range-editorial::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+  }
+
+  .range-editorial::-moz-range-thumb {
+    height: 14px;
+    width: 14px;
+    background: var(--text);
+    border: 1px solid var(--bg);
+    border-radius: 0;
+    cursor: pointer;
+  }
+
+  :root[data-theme='color'] .range-editorial::-webkit-slider-thumb {
+    background: var(--accent-fill);
   }
 }
 
@@ -443,6 +563,53 @@
     opacity: 1;
     transform: translateX(0);
   }
+}
+
+/* Пружинящий выезд правого drawer — Spring/Framer-подобное ощущение. */
+@keyframes drawerSpring {
+  0% {
+    opacity: 0;
+    transform: translateX(64px);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(-6px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tabRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes flashSuccess {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 245, 240, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(245, 245, 240, 0);
+  }
+}
+
+.animate-drawer {
+  animation: drawerSpring 420ms cubic-bezier(0.22, 0.7, 0.25, 1) both;
+}
+
+.animate-flash {
+  animation: flashSuccess 620ms ease-out 1;
 }
 
 @keyframes rise {

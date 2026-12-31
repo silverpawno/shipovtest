@@ -20,6 +20,15 @@
 
 <body>
   <div id="root"></div>
+  <script>
+    // Тема применяется до первого рендера, чтобы не было вспышки MONO при COLOR.
+    try {
+      var storedTheme = window.localStorage.getItem('vector-theme');
+      document.documentElement.dataset.theme = storedTheme === 'color' ? 'color' : 'mono';
+    } catch (error) {
+      document.documentElement.dataset.theme = 'mono';
+    }
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 
